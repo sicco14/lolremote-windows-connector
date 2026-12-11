@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../lcu/lcu_connection.dart';
+import '../sim/champ_select_simulator.dart';
 import 'champ_select_view.dart';
 import 'pairing_store.dart';
 
@@ -28,8 +29,9 @@ class BridgeServer extends ChangeNotifier {
 
   final LcuConnection lcu;
   final PairingStore store;
+  final ChampSelectSimulator sim; // while running, replaces the client for the phone
 
-  BridgeServer({required this.lcu, required this.store});
+  BridgeServer({required this.lcu, required this.store, required this.sim});
 
   HttpServer? _http;
   RawDatagramSocket? _udp;
@@ -58,6 +60,7 @@ class BridgeServer extends ChangeNotifier {
       return;
     }
     lcu.addListener(_pushState);
+    sim.addListener(_pushState);
     lcu.addLog('Bridge listening on port $wsPort');
   }
 
@@ -223,6 +226,7 @@ class BridgeServer extends ChangeNotifier {
 
   /// Everything the phone needs, stripped of secrets (chat JWTs etc.).
   Map<String, dynamic> _buildState() {
+    if (sim.running) return _buildSimState();
     final r = lcu.resources;
     final s = lcu.summoner;
     final lobby = r[LcuConnection.lobbyUri] as Map?;
@@ -273,6 +277,27 @@ class BridgeServer extends ChangeNotifier {
     };
   }
 
+  // Simulated champ select; uses the real summoner if the client is running.
+  Map<String, dynamic> _buildSimState() {
+    final s = lcu.summoner;
+    return {
+      'type': 'state',
+      'clientConnected': true,
+      'phase': sim.gameflowPhase,
+      'summoner': {
+        'riotId': s?.riotId ?? 'You#SIM',
+        'level': s?.level ?? 100,
+        'region': s?.region ?? 'EUW',
+        'rank': s?.soloRank,
+        'profileIconId': s?.profileIconId ?? 29,
+      },
+      'lobby': null,
+      'search': null,
+      'readyCheck': null,
+      'champSelect': buildChampSelectView(sim.session),
+    };
+  }
+
   // ---------- commands ----------
 
   /// action -> (method, path, body builder)
@@ -290,6 +315,11 @@ class BridgeServer extends ChangeNotifier {
     final action = msg['action'] as String?;
     void reply(bool ok, [String? error]) =>
         ws.add(jsonEncode({'type': 'result', 'id': id, 'ok': ok, 'error': ?error}));
+
+    if (sim.running) {
+      final error = sim.handle(action ?? '', msg);
+      return reply(error == null, error);
+    }
 
     final cmd = _commands[action];
     final c = lcu.client;
@@ -315,6 +345,7 @@ class BridgeServer extends ChangeNotifier {
   @override
   void dispose() {
     lcu.removeListener(_pushState);
+    sim.removeListener(_pushState);
     _pairingTimer?.cancel();
     _phone?.close();
     _http?.close(force: true);

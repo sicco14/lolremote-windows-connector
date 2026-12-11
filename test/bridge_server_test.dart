@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lolremote_connector/bridge/bridge_server.dart';
 import 'package:lolremote_connector/bridge/pairing_store.dart';
 import 'package:lolremote_connector/lcu/lcu_connection.dart';
+import 'package:lolremote_connector/sim/champ_select_simulator.dart';
 
 /// Talks to a real BridgeServer over localhost, like the phone would.
 void main() {
@@ -19,7 +20,7 @@ void main() {
     store = PairingStore(dir: tmp.path);
     await store.load();
     lcu = LcuConnection(); // not started: behaves like "no League Client"
-    bridge = BridgeServer(lcu: lcu, store: store);
+    bridge = BridgeServer(lcu: lcu, store: store, sim: ChampSelectSimulator());
     await bridge.start();
     expect(bridge.startError, isNull);
   });

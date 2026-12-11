@@ -6,6 +6,7 @@ import '../bridge/pairing_store.dart';
 import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
+import '../sim/champ_select_simulator.dart';
 import '../tray/tray_controller.dart';
 import 'pairing_dialog.dart';
 
@@ -20,7 +21,8 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WindowListener {
   final _lcu = LcuConnection()..start();
-  late final _bridge = BridgeServer(lcu: _lcu, store: widget.store)..start();
+  late final _sim = ChampSelectSimulator()..onLog = _lcu.addLog;
+  late final _bridge = BridgeServer(lcu: _lcu, store: widget.store, sim: _sim)..start();
   late final _tray = TrayController(onPairNewPhone: _showPairing);
 
   @override
@@ -39,6 +41,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _bridge.removeListener(_syncTray);
     _tray.dispose();
     _bridge.dispose();
+    _sim.dispose();
     _lcu.dispose();
     super.dispose();
   }
@@ -67,13 +70,15 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Widget build(BuildContext context) {
     return Scaffold(
       body: ListenableBuilder(
-        listenable: Listenable.merge([_lcu, _bridge]),
+        listenable: Listenable.merge([_lcu, _bridge, _sim]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
             _ClientCard(lcu: _lcu),
             const SizedBox(height: 12),
             _PhoneCard(bridge: _bridge, onPair: _showPairing),
+            const SizedBox(height: 12),
+            _SimulatorCard(sim: _sim, myName: _lcu.summoner?.riotId),
             const SizedBox(height: 12),
             _DebugLog(lines: _lcu.log),
           ],
@@ -238,6 +243,34 @@ class _PhoneCard extends StatelessWidget {
               FilledButton.tonal(onPressed: onPair, child: const Text('Pair new phone')),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dev tool: plays a fake champ select for the phone, no League Client needed.
+class _SimulatorCard extends StatelessWidget {
+  final ChampSelectSimulator sim;
+  final String? myName;
+
+  const _SimulatorCard({required this.sim, required this.myName});
+
+  @override
+  Widget build(BuildContext context) {
+    return _Section(
+      title: 'Champ select simulator',
+      ok: sim.running,
+      statusText: sim.running ? 'running' : 'off',
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text('Fake draft with bots, sent to the phone instead of the client.'),
+          ),
+          const SizedBox(width: 8),
+          sim.running
+              ? OutlinedButton(onPressed: sim.stop, child: const Text('Stop'))
+              : FilledButton.tonal(onPressed: () => sim.start(myName: myName), child: const Text('Start')),
         ],
       ),
     );
