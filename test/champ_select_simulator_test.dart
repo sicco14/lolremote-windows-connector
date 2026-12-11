@@ -95,6 +95,21 @@ void main() {
     expect(['AVAILABLE', 'DECLINED', 'INVALID'], contains(current()['state']));
   });
 
+  test('rune pages: select and apply recommended', () {
+    final h = SimHarness();
+    h.sim.start();
+    expect(h.sim.currentRunePage?['id'], 1);
+    expect(h.sim.handle('selectRunePage', {'id': 2}), isNull);
+    expect(h.sim.currentRunePage?['id'], 2);
+
+    final rec = h.sim.recommendedRunes(80).first;
+    expect(h.sim.handle('applyRunes', {...rec, 'name': 'Pantheon'}), isNull);
+    expect(h.sim.currentRunePage?['name'], 'lolremote: Pantheon');
+    // Applying again replaces our page instead of adding another.
+    h.sim.handle('applyRunes', {...rec, 'name': 'Pantheon'});
+    expect(h.sim.runePages.where((p) => (p['name'] as String).startsWith('lolremote')), hasLength(1));
+  });
+
   test('spells can be changed, same spell twice is rejected', () {
     final h = SimHarness();
     h.sim.start();

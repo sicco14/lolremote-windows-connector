@@ -8,6 +8,10 @@ import 'package:lolremote_connector/bridge/pairing_store.dart';
 import 'package:lolremote_connector/lcu/lcu_connection.dart';
 import 'package:lolremote_connector/sim/champ_select_simulator.dart';
 
+// Own ports, so tests also run while the real connector is open.
+const testPort = 47923;
+const testUdpPort = 47924;
+
 /// Talks to a real BridgeServer over localhost, like the phone would.
 void main() {
   late Directory tmp;
@@ -20,7 +24,7 @@ void main() {
     store = PairingStore(dir: tmp.path);
     await store.load();
     lcu = LcuConnection(); // not started: behaves like "no League Client"
-    bridge = BridgeServer(lcu: lcu, store: store, sim: ChampSelectSimulator());
+    bridge = BridgeServer(lcu: lcu, store: store, sim: ChampSelectSimulator(), port: testPort, udpPort: testUdpPort);
     await bridge.start();
     expect(bridge.startError, isNull);
   });
@@ -32,7 +36,7 @@ void main() {
 
   // Opens a socket and returns it with a queue of decoded incoming messages.
   Future<(WebSocket, StreamIterator<Map<String, dynamic>>)> open() async {
-    final ws = await WebSocket.connect('ws://127.0.0.1:${BridgeServer.wsPort}/ws');
+    final ws = await WebSocket.connect('ws://127.0.0.1:$testPort/ws');
     final it = StreamIterator(ws.map((m) => jsonDecode(m as String) as Map<String, dynamic>));
     return (ws, it);
   }
@@ -49,11 +53,11 @@ void main() {
       final dg = e == RawSocketEvent.read ? sock.receive() : null;
       if (dg != null && !got.isCompleted) got.complete(dg);
     });
-    sock.send(utf8.encode('lolremote-discover'), InternetAddress.loopbackIPv4, BridgeServer.discoveryPort);
+    sock.send(utf8.encode('lolremote-discover'), InternetAddress.loopbackIPv4, testUdpPort);
     final reply = jsonDecode(utf8.decode((await got.future.timeout(const Duration(seconds: 5))).data)) as Map;
     expect(reply['service'], 'lolremote');
     expect(reply['id'], store.connectorId);
-    expect(reply['port'], BridgeServer.wsPort);
+    expect(reply['port'], testPort);
     sock.close();
   });
 

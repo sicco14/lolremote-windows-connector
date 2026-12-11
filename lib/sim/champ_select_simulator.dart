@@ -91,6 +91,7 @@ class ChampSelectSimulator extends ChangeNotifier {
     stop();
     _s = _initialSession(myName ?? 'You#SIM');
     _hiddenEnemyBans.clear();
+    _resetRunePages();
     _running = true;
     _log('Simulation started');
     _enterPlanning();
@@ -275,6 +276,8 @@ class ChampSelectSimulator extends ChangeNotifier {
       'swapAccept' => _swapAnswer(msg['kind'] as String?, msg['id'], accept: true),
       'swapDecline' => _swapAnswer(msg['kind'] as String?, msg['id'], accept: false),
       'swapCancel' => _swapCancel(msg['kind'] as String?, msg['id']),
+      'selectRunePage' => _selectRunePage(msg['id']),
+      'applyRunes' => _applyRunes(msg),
       _ => 'Not available in simulation: $action',
     };
     _log('Phone: $action${result == null ? '' : ' failed: $result'}');
@@ -400,6 +403,64 @@ class ChampSelectSimulator extends ChangeNotifier {
     for (final o in offers) {
       if (iPicked || _hasPicked(o['cellId'] as int)) o['state'] = 'INVALID';
     }
+  }
+
+  // ---------------- runes ----------------
+
+  /// Fake rune pages in LCU shape (real perk ids, so icons resolve on the phone).
+  final List<Map<String, dynamic>> runePages = [];
+  int? _currentRunePageId;
+
+  Map<String, dynamic>? get currentRunePage => runePages.where((p) => p['id'] == _currentRunePageId).firstOrNull;
+
+  void _resetRunePages() {
+    Map<String, dynamic> page(int id, String name, int primary, int sub, List<int> perks) => {
+          'id': id,
+          'name': name,
+          'primaryStyleId': primary,
+          'subStyleId': sub,
+          'selectedPerkIds': perks,
+          'isEditable': true,
+          'isValid': true,
+        };
+    runePages
+      ..clear()
+      ..addAll([
+        page(1, 'Conqueror Bruiser', 8000, 8400, [8010, 9111, 9104, 8299, 8446, 8473, 5005, 5008, 5001]),
+        page(2, 'Electrocute Burst', 8100, 8300, [8112, 8143, 8137, 8135, 8345, 8347, 5008, 5008, 5011]),
+        page(3, 'Aery Support', 8200, 8300, [8214, 8226, 8210, 8237, 8345, 8347, 5008, 5008, 5001]),
+      ]);
+    _currentRunePageId = 1;
+  }
+
+  /// Two fixed "recommendations" (shape of LcuCommands' recommendedRunes result).
+  List<Map<String, dynamic>> recommendedRunes(int championId) => championId <= 0
+      ? const []
+      : const [
+          {'primaryStyleId': 8000, 'subStyleId': 8100, 'perks': [8010, 9111, 9105, 8014, 8126, 8105, 5008, 5008, 5001], 'position': 'MIDDLE'},
+          {'primaryStyleId': 8000, 'subStyleId': 8100, 'perks': [8005, 9111, 9105, 8014, 8126, 8105, 5008, 5008, 5001], 'position': 'MIDDLE'},
+        ];
+
+  String? _selectRunePage(Object? id) {
+    if (runePages.every((p) => p['id'] != id)) return 'Rune page not found';
+    _currentRunePageId = id as int;
+    return null;
+  }
+
+  String? _applyRunes(Map<String, dynamic> msg) {
+    runePages.removeWhere((p) => (p['name'] as String).startsWith('lolremote'));
+    final id = 100 + _rng.nextInt(1000);
+    runePages.add({
+      'id': id,
+      'name': 'lolremote: ${msg['name'] ?? 'Runes'}',
+      'primaryStyleId': msg['primaryStyleId'],
+      'subStyleId': msg['subStyleId'],
+      'selectedPerkIds': msg['perks'],
+      'isEditable': true,
+      'isValid': true,
+    });
+    _currentRunePageId = id;
+    return null;
   }
 
   // ---------------- helpers ----------------

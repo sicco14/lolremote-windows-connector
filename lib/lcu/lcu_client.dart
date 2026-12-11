@@ -38,6 +38,8 @@ class LcuClient {
     'OnJsonApiEvent_lol-matchmaking_v1_search', // queue timer + search state
     'OnJsonApiEvent_lol-matchmaking_v1_ready-check', // match found popup
     'OnJsonApiEvent_lol-champ-select_v1_session', // full champ select state
+    'OnJsonApiEvent_lol-perks_v1_pages', // rune pages
+    'OnJsonApiEvent_lol-perks_v1_currentpage', // selected rune page
   ];
 
   /// Opens the WebSocket; completes when connected. [onDone] fires when it closes.

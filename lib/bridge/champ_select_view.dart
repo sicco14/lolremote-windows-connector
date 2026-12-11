@@ -76,6 +76,23 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
   };
 }
 
+/// Rune pages as the phone needs them (LCU pages carry long tooltips etc. we drop).
+Map<String, dynamic> buildRunesView(List? pages, Map? current) => {
+      'currentId': current?['id'],
+      'pages': [
+        for (final p in (pages ?? const []).cast<Map>())
+          if (p['isValid'] != false)
+            {
+              'id': p['id'],
+              'name': p['name'],
+              'primaryStyleId': p['primaryStyleId'],
+              'subStyleId': p['subStyleId'],
+              'perks': p['selectedPerkIds'] ?? const [],
+              'isEditable': p['isEditable'] == true,
+            },
+      ],
+    };
+
 List<Map<String, dynamic>> _offers(Object? list) => [
       for (final o in (list as List? ?? const []))
         {'id': (o as Map)['id'], 'cellId': o['cellId'], 'state': o['state']},

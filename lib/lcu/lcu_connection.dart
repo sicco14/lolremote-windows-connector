@@ -21,7 +21,16 @@ class LcuConnection extends ChangeNotifier {
   static const searchUri = '/lol-matchmaking/v1/search';
   static const readyCheckUri = '/lol-matchmaking/v1/ready-check';
   static const champSelectUri = '/lol-champ-select/v1/session';
-  static const _trackedUris = [phaseUri, lobbyUri, searchUri, readyCheckUri, champSelectUri];
+  static const runePagesUri = '/lol-perks/v1/pages';
+  static const currentRunePageUri = '/lol-perks/v1/currentpage';
+  static const _trackedUris = [
+    phaseUri, lobbyUri, searchUri, readyCheckUri, champSelectUri, runePagesUri, currentRunePageUri, //
+  ];
+
+  /// Champions you may pick/ban in the current champ select (fetched when it starts).
+  List<int>? pickableIds;
+  List<int>? bannableIds;
+  String? _lastTimerPhase; // refetch the lists when the champ select phase changes
 
   LcuStatus status = LcuStatus.searching;
   LcuClient? client;
@@ -69,6 +78,7 @@ class LcuConnection extends ChangeNotifier {
       notifyListeners();
       _loadSummoner();
       await _loadResources(c);
+      if (resources.containsKey(champSelectUri)) await _loadChampionLists(); // connected mid champ select
       notifyListeners();
     } catch (_) {
       // Client still starting up or not running: try again next tick.
@@ -109,6 +119,8 @@ class LcuConnection extends ChangeNotifier {
     client = null;
     summoner = null;
     resources.clear();
+    pickableIds = null;
+    bannableIds = null;
     _addLog('League Client disconnected');
     notifyListeners();
   }
@@ -126,9 +138,36 @@ class LcuConnection extends ChangeNotifier {
       // Back in lobby/home after a game: level and rank may have changed.
       if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
     }
+    if (e.uri == champSelectUri) _onChampSelectChanged(e);
     // Queue timer ticks every second; keep it out of the log.
     if (e.uri != searchUri) _addLog('${e.eventType} ${e.uri}${_summary(e)}');
     notifyListeners();
+  }
+
+  // Pickable/bannable lists aren't pushed as events: fetch at start and on each phase change.
+  void _onChampSelectChanged(LcuEvent e) {
+    if (e.eventType == 'Delete') {
+      pickableIds = null;
+      bannableIds = null;
+      _lastTimerPhase = null;
+      return;
+    }
+    final phase = (e.data as Map?)?['timer']?['phase'] as String?;
+    if (phase == _lastTimerPhase && pickableIds != null) return;
+    _lastTimerPhase = phase;
+    _loadChampionLists();
+  }
+
+  Future<void> _loadChampionLists() async {
+    final c = client;
+    if (c == null) return;
+    try {
+      pickableIds = ((await c.request('GET', '/lol-champ-select/v1/pickable-champion-ids')) as List).cast<int>();
+      bannableIds = ((await c.request('GET', '/lol-champ-select/v1/bannable-champion-ids')) as List).cast<int>();
+      notifyListeners();
+    } catch (_) {
+      // Not in champ select anymore.
+    }
   }
 
   // Short human-readable hint per event, so the log stays readable.

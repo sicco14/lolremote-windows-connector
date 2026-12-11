@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../lcu/lcu_connection.dart';
 import '../sim/champ_select_simulator.dart';
 import 'champ_select_view.dart';
+import 'lcu_commands.dart';
 import 'pairing_store.dart';
 
 /// LAN server the phone talks to.
@@ -31,7 +32,17 @@ class BridgeServer extends ChangeNotifier {
   final PairingStore store;
   final ChampSelectSimulator sim; // while running, replaces the client for the phone
 
-  BridgeServer({required this.lcu, required this.store, required this.sim});
+  /// Ports are overridable so tests don't clash with a running connector.
+  final int port;
+  final int udpPort;
+
+  BridgeServer({
+    required this.lcu,
+    required this.store,
+    required this.sim,
+    this.port = wsPort,
+    this.udpPort = discoveryPort,
+  });
 
   HttpServer? _http;
   RawDatagramSocket? _udp;
@@ -49,19 +60,19 @@ class BridgeServer extends ChangeNotifier {
 
   Future<void> start() async {
     try {
-      _http = await HttpServer.bind(InternetAddress.anyIPv4, wsPort);
+      _http = await HttpServer.bind(InternetAddress.anyIPv4, port);
       _http!.listen(_onHttpRequest);
-      _udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPort);
+      _udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, udpPort);
       _udp!.listen(_onUdp);
     } catch (e) {
-      startError = 'Could not open port $wsPort/$discoveryPort: $e';
+      startError = 'Could not open port $port/$udpPort: $e';
       lcu.addLog(startError!);
       notifyListeners();
       return;
     }
     lcu.addListener(_pushState);
     sim.addListener(_pushState);
-    lcu.addLog('Bridge listening on port $wsPort');
+    lcu.addLog('Bridge listening on port $port');
   }
 
   // ---------- discovery ----------
@@ -75,7 +86,7 @@ class BridgeServer extends ChangeNotifier {
       'version': protocolVersion,
       'id': store.connectorId,
       'name': pcName,
-      'port': wsPort,
+      'port': port,
     });
     _udp?.send(utf8.encode(reply), dg.address, dg.port);
   }
@@ -270,10 +281,18 @@ class BridgeServer extends ChangeNotifier {
             },
       'champSelect': cs == null
           ? null
-          : buildChampSelectView(
-              cs,
-              ageMs: DateTime.now().difference(lcu.receivedAt[LcuConnection.champSelectUri] ?? DateTime.now()).inMilliseconds,
-            ),
+          : {
+              ...buildChampSelectView(
+                cs,
+                ageMs: DateTime.now().difference(lcu.receivedAt[LcuConnection.champSelectUri] ?? DateTime.now()).inMilliseconds,
+              ),
+              'pickable': lcu.pickableIds ?? const [],
+              'bannable': lcu.bannableIds ?? const [],
+              'runes': buildRunesView(
+                r[LcuConnection.runePagesUri] as List?,
+                r[LcuConnection.currentRunePageUri] as Map?,
+              ),
+            },
     };
   }
 
@@ -294,44 +313,40 @@ class BridgeServer extends ChangeNotifier {
       'lobby': null,
       'search': null,
       'readyCheck': null,
-      'champSelect': buildChampSelectView(sim.session),
+      'champSelect': {
+        ...buildChampSelectView(sim.session),
+        'pickable': ChampSelectSimulator.championPool,
+        'bannable': ChampSelectSimulator.championPool,
+        'runes': buildRunesView(sim.runePages, sim.currentRunePage),
+      },
     };
   }
 
   // ---------- commands ----------
 
-  /// action -> (method, path, body builder)
-  static final Map<String, (String, String, Object? Function(Map<String, dynamic>))> _commands = {
-    'createLobby': ('POST', '/lol-lobby/v2/lobby', (m) => {'queueId': m['queueId']}),
-    'leaveLobby': ('DELETE', '/lol-lobby/v2/lobby', (_) => null),
-    'startQueue': ('POST', '/lol-lobby/v2/lobby/matchmaking/search', (_) => null),
-    'cancelQueue': ('DELETE', '/lol-lobby/v2/lobby/matchmaking/search', (_) => null),
-    'accept': ('POST', '/lol-matchmaking/v1/ready-check/accept', (_) => null),
-    'decline': ('POST', '/lol-matchmaking/v1/ready-check/decline', (_) => null),
-  };
+  late final _lcuCommands = LcuCommands(lcu);
 
   Future<void> _handleCommand(WebSocket ws, Map<String, dynamic> msg) async {
     final id = msg['id'];
-    final action = msg['action'] as String?;
-    void reply(bool ok, [String? error]) =>
-        ws.add(jsonEncode({'type': 'result', 'id': id, 'ok': ok, 'error': ?error}));
+    final action = msg['action'] as String? ?? '';
+    void reply(bool ok, {String? error, Object? data}) =>
+        ws.add(jsonEncode({'type': 'result', 'id': id, 'ok': ok, 'error': ?error, 'data': ?data}));
 
     if (sim.running) {
-      final error = sim.handle(action ?? '', msg);
-      return reply(error == null, error);
+      if (action == 'recommendedRunes') {
+        return reply(true, data: sim.recommendedRunes(msg['championId'] as int? ?? 0));
+      }
+      final error = sim.handle(action, msg);
+      return reply(error == null, error: error);
     }
 
-    final cmd = _commands[action];
-    final c = lcu.client;
-    if (cmd == null) return reply(false, 'Unknown action: $action');
-    if (c == null) return reply(false, 'League Client not running');
     try {
-      await c.request(cmd.$1, cmd.$2, cmd.$3(msg));
+      final data = await _lcuCommands.run(action, msg);
       lcu.addLog('Phone: $action');
-      reply(true);
+      reply(true, data: action == 'recommendedRunes' ? data : null); // other results aren't needed
     } catch (e) {
       lcu.addLog('Phone: $action failed: $e');
-      reply(false, _friendlyError(e));
+      reply(false, error: _friendlyError(e));
     }
   }
 
