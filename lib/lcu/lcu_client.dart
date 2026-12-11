@@ -1,0 +1,92 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'lcu_credentials.dart';
+
+/// One event pushed by the LCU WebSocket.
+class LcuEvent {
+  final String uri; // e.g. /lol-champ-select/v1/session
+  final String eventType; // Create | Update | Delete
+  final dynamic data;
+
+  LcuEvent(this.uri, this.eventType, this.data);
+}
+
+/// Talks to the League Client: REST calls + live event stream.
+class LcuClient {
+  final LcuCredentials creds;
+  final _events = StreamController<LcuEvent>.broadcast();
+  late final HttpClient _http;
+  WebSocket? _ws;
+
+  LcuClient(this.creds) {
+    // LCU uses a self-signed Riot cert; only trust it for localhost.
+    _http = HttpClient()
+      ..badCertificateCallback = (cert, host, port) => host == '127.0.0.1';
+  }
+
+  Stream<LcuEvent> get events => _events.stream;
+
+  String get _base => 'https://127.0.0.1:${creds.port}';
+
+  /// Topics we subscribe to on the WebSocket (WAMP 1.0 style).
+  static const _topics = [
+    'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase', // None/Lobby/Matchmaking/ReadyCheck/ChampSelect/InProgress...
+    'OnJsonApiEvent_lol-matchmaking_v1_ready-check', // match found popup
+    'OnJsonApiEvent_lol-champ-select_v1_session', // full champ select state
+  ];
+
+  /// Opens the WebSocket; completes when connected. [onDone] fires when it closes.
+  Future<void> connect({void Function()? onDone}) async {
+    // Own HttpClient: reusing a pooled REST connection for the upgrade can 404.
+    final wsHttp = HttpClient()
+      ..badCertificateCallback = (cert, host, port) => host == '127.0.0.1';
+    _ws = await WebSocket.connect(
+      'wss://127.0.0.1:${creds.port}/',
+      headers: {'Authorization': creds.authHeader},
+      customClient: wsHttp,
+    );
+    for (final t in _topics) {
+      _ws!.add(jsonEncode([5, t])); // 5 = subscribe
+    }
+    _ws!.listen(
+      (msg) {
+        if (msg is! String || msg.isEmpty) return;
+        final decoded = jsonDecode(msg);
+        // Event frame: [8, topic, {data, eventType, uri}]
+        if (decoded is List && decoded.length >= 3 && decoded[0] == 8) {
+          final payload = decoded[2] as Map<String, dynamic>;
+          _events.add(LcuEvent(
+            payload['uri'] as String,
+            payload['eventType'] as String,
+            payload['data'],
+          ));
+        }
+      },
+      onDone: onDone,
+      onError: (_) => onDone?.call(),
+      cancelOnError: true,
+    );
+  }
+
+  /// Generic REST call; returns decoded JSON (or null for empty bodies).
+  Future<dynamic> request(String method, String path, [Object? body]) async {
+    final req = await _http.openUrl(method, Uri.parse('$_base$path'));
+    req.headers.set('Authorization', creds.authHeader);
+    req.headers.contentType = ContentType.json;
+    if (body != null) req.write(jsonEncode(body));
+    final res = await req.close();
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode >= 400) {
+      throw HttpException('$method $path -> ${res.statusCode}: $text');
+    }
+    return text.isEmpty ? null : jsonDecode(text);
+  }
+
+  Future<void> close() async {
+    await _ws?.close();
+    _http.close(force: true);
+    await _events.close();
+  }
+}
