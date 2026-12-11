@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/bridge_server.dart';
 
-/// Shows the 6-digit code to type into the phone app.
+/// Shows the 4-digit code to type into the phone app.
 /// Closes itself once the phone paired or the code expired.
 class PairingDialog extends StatefulWidget {
   final BridgeServer bridge;
@@ -50,7 +50,7 @@ class _PairingDialogState extends State<PairingDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final code = widget.bridge.pairingCode ?? '------';
+    final code = widget.bridge.pairingCode ?? '----';
     final left = widget.bridge.pairingExpires?.difference(DateTime.now()) ?? Duration.zero;
     final secs = left.inSeconds.clamp(0, 999);
     return AlertDialog(
@@ -60,11 +60,10 @@ class _PairingDialogState extends State<PairingDialog> {
         children: [
           const Text('Open lolremote on your phone (same Wi-Fi) and enter this code:'),
           const SizedBox(height: 16),
-          // "123 456" grouping is easier to read
           SelectableText(
-            '${code.substring(0, 3)} ${code.substring(3)}',
-            style: theme.textTheme.displaySmall?.copyWith(
-              letterSpacing: 4,
+            code,
+            style: theme.textTheme.displayMedium?.copyWith(
+              letterSpacing: 12,
               fontWeight: FontWeight.bold,
               color: theme.colorScheme.primary,
             ),

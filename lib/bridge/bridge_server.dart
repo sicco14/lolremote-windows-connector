@@ -23,6 +23,7 @@ class BridgeServer extends ChangeNotifier {
   static const _discoverMessage = 'lolremote-discover';
   static const _authTimeout = Duration(seconds: 10); // unauthenticated sockets get dropped
   static const pairingCodeLifetime = Duration(minutes: 2);
+  static const maxPairAttempts = 5; // wrong codes before the current code is cancelled
 
   final LcuConnection lcu;
   final PairingStore store;
@@ -38,6 +39,7 @@ class BridgeServer extends ChangeNotifier {
   String? pairingCode;
   DateTime? pairingExpires;
   Timer? _pairingTimer;
+  int _failedPairAttempts = 0;
 
   bool get phoneConnected => _phone != null;
   String get pcName => Platform.localHostname;
@@ -77,8 +79,9 @@ class BridgeServer extends ChangeNotifier {
   // ---------- pairing ----------
 
   void startPairing() {
-    pairingCode = (Random.secure().nextInt(900000) + 100000).toString(); // 6 digits
+    pairingCode = (Random.secure().nextInt(9000) + 1000).toString(); // 4 digits, no leading zero
     pairingExpires = DateTime.now().add(pairingCodeLifetime);
+    _failedPairAttempts = 0;
     _pairingTimer?.cancel();
     _pairingTimer = Timer(pairingCodeLifetime, stopPairing);
     notifyListeners();
@@ -162,6 +165,11 @@ class BridgeServer extends ChangeNotifier {
             code == pairingCode &&
             DateTime.now().isBefore(pairingExpires!);
         if (!valid) {
+          // Only 10,000 codes: kill the code after a few misses so it can't be brute-forced.
+          if (pairingCode != null && ++_failedPairAttempts >= maxPairAttempts) {
+            lcu.addLog('Too many wrong pairing codes, code cancelled');
+            stopPairing();
+          }
           ws.add(jsonEncode({'type': 'error', 'message': 'Invalid or expired pairing code'}));
           return false;
         }

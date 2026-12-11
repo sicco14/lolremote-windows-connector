@@ -59,9 +59,20 @@ void main() {
   test('wrong pairing code is rejected', () async {
     bridge.startPairing();
     final (ws, it) = await open();
-    ws.add(jsonEncode({'type': 'pair', 'code': '000000', 'device': 'Test'}));
+    ws.add(jsonEncode({'type': 'pair', 'code': '0000', 'device': 'Test'})); // real codes are 1000-9999
     expect((await next(it))['type'], 'error');
     expect(store.device, isNull);
+  });
+
+  test('code is cancelled after too many wrong attempts', () async {
+    bridge.startPairing();
+    expect(bridge.pairingCode, hasLength(4));
+    for (var i = 0; i < BridgeServer.maxPairAttempts; i++) {
+      final (ws, it) = await open();
+      ws.add(jsonEncode({'type': 'pair', 'code': '0000', 'device': 'Test'}));
+      expect((await next(it))['type'], 'error');
+    }
+    expect(bridge.pairingCode, isNull);
   });
 
   test('pair, receive state, reconnect with token, run command', () async {
