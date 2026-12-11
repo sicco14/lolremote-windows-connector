@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
 import '../tray/tray_controller.dart';
@@ -158,7 +159,7 @@ class _SummonerRow extends StatelessWidget {
             children: [
               Text(summoner.riotId, style: theme.textTheme.titleMedium),
               Text(details, style: theme.textTheme.bodySmall),
-              Text('Status: $phase', style: theme.textTheme.bodySmall),
+              Text('Status: ${gameflowLabel(phase)}', style: theme.textTheme.bodySmall),
             ],
           ),
         ),
