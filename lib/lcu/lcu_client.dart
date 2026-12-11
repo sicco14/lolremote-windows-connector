@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'lcu_credentials.dart';
 
@@ -72,16 +73,29 @@ class LcuClient {
 
   /// Generic REST call; returns decoded JSON (or null for empty bodies).
   Future<dynamic> request(String method, String path, [Object? body]) async {
+    final bytes = await _send(method, path, body);
+    final text = utf8.decode(bytes);
+    return text.isEmpty ? null : jsonDecode(text);
+  }
+
+  /// Raw bytes, e.g. for images served by the client (/lol-game-data/assets/...).
+  Future<Uint8List> requestBytes(String path) => _send('GET', path);
+
+  Future<Uint8List> _send(String method, String path, [Object? body]) async {
     final req = await _http.openUrl(method, Uri.parse('$_base$path'));
     req.headers.set('Authorization', creds.authHeader);
     req.headers.contentType = ContentType.json;
     if (body != null) req.write(jsonEncode(body));
     final res = await req.close();
-    final text = await res.transform(utf8.decoder).join();
-    if (res.statusCode >= 400) {
-      throw HttpException('$method $path -> ${res.statusCode}: $text');
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in res) {
+      builder.add(chunk);
     }
-    return text.isEmpty ? null : jsonDecode(text);
+    final bytes = builder.takeBytes();
+    if (res.statusCode >= 400) {
+      throw HttpException('$method $path -> ${res.statusCode}: ${utf8.decode(bytes, allowMalformed: true)}');
+    }
+    return bytes;
   }
 
   Future<void> close() async {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'lcu_client.dart';
 import 'lcu_credentials.dart';
+import 'summoner_info.dart';
 
 enum LcuStatus { searching, connected }
 
@@ -16,10 +17,12 @@ class LcuConnection extends ChangeNotifier {
   LcuStatus status = LcuStatus.searching;
   String gameflowPhase = '-';
   LcuClient? client;
+  SummonerInfo? summoner;
   final List<String> log = [];
 
   Timer? _retryTimer;
   bool _connecting = false;
+  bool _loadingSummoner = false;
 
   void start() {
     _tryConnect();
@@ -27,7 +30,11 @@ class LcuConnection extends ChangeNotifier {
   }
 
   Future<void> _tryConnect() async {
-    if (status == LcuStatus.connected || _connecting) return;
+    if (status == LcuStatus.connected) {
+      if (summoner == null) _loadSummoner(); // client was still logging in last time
+      return;
+    }
+    if (_connecting) return;
     _connecting = true;
     try {
       final creds = await LcuCredentials.find();
@@ -44,6 +51,7 @@ class LcuConnection extends ChangeNotifier {
       status = LcuStatus.connected;
       _addLog('Connected to League Client (port ${creds.port})');
       notifyListeners();
+      _loadSummoner();
       // Initial phase, since events only fire on changes.
       gameflowPhase = (await c.request('GET', '/lol-gameflow/v1/gameflow-phase')).toString();
       notifyListeners();
@@ -54,11 +62,26 @@ class LcuConnection extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadSummoner() async {
+    final c = client;
+    if (c == null || _loadingSummoner) return;
+    _loadingSummoner = true;
+    try {
+      summoner = await SummonerInfo.load(c);
+      notifyListeners();
+    } catch (_) {
+      // Not logged in yet; the retry timer tries again.
+    } finally {
+      _loadingSummoner = false;
+    }
+  }
+
   void _onDisconnected() {
     if (status != LcuStatus.connected) return;
     status = LcuStatus.searching;
     gameflowPhase = '-';
     client = null;
+    summoner = null;
     _addLog('League Client disconnected');
     notifyListeners();
   }
@@ -66,6 +89,8 @@ class LcuConnection extends ChangeNotifier {
   void _onEvent(LcuEvent e) {
     if (e.uri == '/lol-gameflow/v1/gameflow-phase') {
       gameflowPhase = e.data?.toString() ?? '-';
+      // Back in lobby/home after a game: level and rank may have changed.
+      if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
     }
     _addLog('${e.eventType} ${e.uri}${_summary(e)}');
     notifyListeners();

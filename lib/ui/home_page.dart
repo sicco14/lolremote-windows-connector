@@ -1,0 +1,221 @@
+import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
+
+import '../lcu/lcu_connection.dart';
+import '../lcu/summoner_info.dart';
+import '../tray/tray_controller.dart';
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> with WindowListener {
+  final _lcu = LcuConnection()..start();
+  late final _tray = TrayController(onPairNewPhone: _showPairing);
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    _tray.init();
+    _lcu.addListener(_syncTray);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    _lcu.removeListener(_syncTray);
+    _tray.dispose();
+    _lcu.dispose();
+    super.dispose();
+  }
+
+  // Tray icon color follows the connection state.
+  void _syncTray() {
+    _tray.setStatus(_lcu.status == LcuStatus.connected ? TrayStatus.client : TrayStatus.idle);
+  }
+
+  // X button: hide to tray (preventClose is on, so the app keeps running).
+  @override
+  void onWindowClose() => windowManager.hide();
+
+  void _showPairing() {
+    // Placeholder until the phone bridge exists.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pairing kommt im nächsten Schritt')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: _lcu,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _ClientCard(lcu: _lcu),
+            const SizedBox(height: 12),
+            _PhoneCard(onPair: _showPairing),
+            const SizedBox(height: 12),
+            _DebugLog(lines: _lcu.log),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Section with title + status dot.
+class _Section extends StatelessWidget {
+  final String title;
+  final bool ok;
+  final String statusText;
+  final Widget child;
+
+  const _Section({required this.title, required this.ok, required this.statusText, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(title, style: theme.textTheme.titleSmall),
+                const Spacer(),
+                Icon(Icons.circle, size: 10, color: ok ? Colors.green : Colors.orange),
+                const SizedBox(width: 6),
+                Text(statusText, style: theme.textTheme.bodySmall),
+              ],
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ClientCard extends StatelessWidget {
+  final LcuConnection lcu;
+
+  const _ClientCard({required this.lcu});
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = lcu.status == LcuStatus.connected;
+    final s = lcu.summoner;
+    return _Section(
+      title: 'League Client',
+      ok: connected,
+      statusText: connected ? 'verbunden' : 'nicht gefunden',
+      child: !connected
+          ? const Text('Starte League of Legends – der Connector verbindet sich automatisch.')
+          : s == null
+              ? const Text('Warte auf Login …')
+              : _SummonerRow(summoner: s, phase: lcu.gameflowPhase),
+    );
+  }
+}
+
+class _SummonerRow extends StatelessWidget {
+  final SummonerInfo summoner;
+  final String phase;
+
+  const _SummonerRow({required this.summoner, required this.phase});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final details = [
+      'Level ${summoner.level}',
+      ?summoner.region,
+      summoner.soloRank ?? 'Unranked',
+    ].join(' · ');
+    return Row(
+      children: [
+        // Profile icon from the client, or a placeholder.
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: summoner.icon != null
+              ? Image.memory(summoner.icon!, width: 56, height: 56, fit: BoxFit.cover)
+              : Container(width: 56, height: 56, color: Colors.white10, child: const Icon(Icons.person)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(summoner.riotId, style: theme.textTheme.titleMedium),
+              Text(details, style: theme.textTheme.bodySmall),
+              Text('Status: $phase', style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PhoneCard extends StatelessWidget {
+  final VoidCallback onPair;
+
+  const _PhoneCard({required this.onPair});
+
+  @override
+  Widget build(BuildContext context) {
+    // Static until the phone bridge (server + pairing) is built.
+    return _Section(
+      title: 'Handy',
+      ok: false,
+      statusText: 'nicht gepaired',
+      child: Row(
+        children: [
+          const Expanded(child: Text('Noch kein Handy verbunden.')),
+          FilledButton.tonal(onPressed: onPair, child: const Text('Handy pairen')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Collapsible event log, mostly for development.
+class _DebugLog extends StatelessWidget {
+  final List<String> lines;
+
+  const _DebugLog({required this.lines});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        title: Text('Debug-Log', style: Theme.of(context).textTheme.titleSmall),
+        children: [
+          SizedBox(
+            height: 200,
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              itemCount: lines.length,
+              itemBuilder: (_, i) => SelectableText(
+                lines[i],
+                style: const TextStyle(fontFamily: 'Consolas', fontSize: 11),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
