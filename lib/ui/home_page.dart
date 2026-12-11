@@ -45,7 +45,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
   void _showPairing() {
     // Placeholder until the phone bridge exists.
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Pairing kommt im nächsten Schritt')),
+      const SnackBar(content: Text('Pairing is coming in the next step')),
     );
   }
 
@@ -118,11 +118,11 @@ class _ClientCard extends StatelessWidget {
     return _Section(
       title: 'League Client',
       ok: connected,
-      statusText: connected ? 'verbunden' : 'nicht gefunden',
+      statusText: connected ? 'connected' : 'not found',
       child: !connected
-          ? const Text('Starte League of Legends – der Connector verbindet sich automatisch.')
+          ? const Text('Start League of Legends – the connector connects automatically.')
           : s == null
-              ? const Text('Warte auf Login …')
+              ? const Text('Waiting for login …')
               : _SummonerRow(summoner: s, phase: lcu.gameflowPhase),
     );
   }
@@ -176,13 +176,13 @@ class _PhoneCard extends StatelessWidget {
   Widget build(BuildContext context) {
     // Static until the phone bridge (server + pairing) is built.
     return _Section(
-      title: 'Handy',
+      title: 'Phone',
       ok: false,
-      statusText: 'nicht gepaired',
+      statusText: 'not paired',
       child: Row(
         children: [
-          const Expanded(child: Text('Noch kein Handy verbunden.')),
-          FilledButton.tonal(onPressed: onPair, child: const Text('Handy pairen')),
+          const Expanded(child: Text('No phone connected yet.')),
+          FilledButton.tonal(onPressed: onPair, child: const Text('Pair phone')),
         ],
       ),
     );
@@ -201,7 +201,7 @@ class _DebugLog extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        title: Text('Debug-Log', style: Theme.of(context).textTheme.titleSmall),
+        title: Text('Debug log', style: Theme.of(context).textTheme.titleSmall),
         children: [
           SizedBox(
             height: 200,

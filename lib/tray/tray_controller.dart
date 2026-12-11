@@ -18,10 +18,10 @@ class TrayController with TrayListener {
     trayManager.addListener(this);
     await setStatus(TrayStatus.idle);
     await trayManager.setContextMenu(Menu(items: [
-      MenuItem(key: 'open', label: 'Öffnen'),
-      MenuItem(key: 'pair', label: 'Neues Handy pairen'),
+      MenuItem(key: 'open', label: 'Open'),
+      MenuItem(key: 'pair', label: 'Pair new phone'),
       MenuItem.separator(),
-      MenuItem(key: 'quit', label: 'Beenden'),
+      MenuItem(key: 'quit', label: 'Quit'),
     ]));
   }
 
@@ -30,9 +30,9 @@ class TrayController with TrayListener {
     if (s == _status) return;
     _status = s;
     final (icon, tip) = switch (s) {
-      TrayStatus.idle => ('idle', 'lolremote – kein League Client'),
-      TrayStatus.client => ('client', 'lolremote – League Client verbunden'),
-      TrayStatus.phone => ('connected', 'lolremote – Handy verbunden'),
+      TrayStatus.idle => ('idle', 'lolremote – no League Client'),
+      TrayStatus.client => ('client', 'lolremote – League Client connected'),
+      TrayStatus.phone => ('connected', 'lolremote – phone connected'),
     };
     await trayManager.setIcon('assets/tray/$icon.ico');
     await trayManager.setToolTip(tip);
