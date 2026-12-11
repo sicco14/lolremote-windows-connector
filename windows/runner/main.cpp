@@ -5,8 +5,29 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// Must match kWindowClassName in win32_window.cpp.
+constexpr const wchar_t kConnectorWindowClass[] = L"LOLREMOTE_CONNECTOR_WINDOW";
+
+// Brings the already running connector to the front (it may be hidden in the tray).
+static void ShowRunningInstance() {
+  HWND hwnd = ::FindWindow(kConnectorWindowClass, nullptr);
+  if (hwnd == nullptr) return;  // still starting up
+  ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+  ::SetForegroundWindow(hwnd);
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Single instance: a second launch only reopens the running window, until
+  // the connector is quit from the tray. The mutex is released when we exit.
+  HANDLE single_instance =
+      ::CreateMutex(nullptr, TRUE, L"Local\\lolremote_connector_single_instance");
+  if (single_instance != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    ShowRunningInstance();
+    ::CloseHandle(single_instance);
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
