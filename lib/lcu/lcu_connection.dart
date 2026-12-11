@@ -86,7 +86,6 @@ class LcuConnection extends ChangeNotifier {
       notifyListeners();
       _loadSummoner();
       await _loadResources(c);
-      favorites = await _loadFavorites(c) ?? favorites; // also used by the simulator
       if (resources.containsKey(champSelectUri)) await _loadChampionLists(); // connected mid champ select
       notifyListeners();
     } catch (_) {

@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lolremote_connector/bridge/bridge_server.dart';
 import 'package:lolremote_connector/bridge/pairing_store.dart';
 import 'package:lolremote_connector/lcu/lcu_connection.dart';
-import 'package:lolremote_connector/sim/champ_select_simulator.dart';
 
 // Own ports, so tests also run while the real connector is open.
 const testPort = 47923;
@@ -24,7 +23,7 @@ void main() {
     store = PairingStore(dir: tmp.path);
     await store.load();
     lcu = LcuConnection(); // not started: behaves like "no League Client"
-    bridge = BridgeServer(lcu: lcu, store: store, sim: ChampSelectSimulator(), port: testPort, udpPort: testUdpPort);
+    bridge = BridgeServer(lcu: lcu, store: store, port: testPort, udpPort: testUdpPort);
     await bridge.start();
     expect(bridge.startError, isNull);
   });

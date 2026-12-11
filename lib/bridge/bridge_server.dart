@@ -6,7 +6,6 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../lcu/lcu_connection.dart';
-import '../sim/champ_select_simulator.dart';
 import 'champ_select_view.dart';
 import 'lcu_commands.dart';
 import 'pairing_store.dart';
@@ -30,7 +29,6 @@ class BridgeServer extends ChangeNotifier {
 
   final LcuConnection lcu;
   final PairingStore store;
-  final ChampSelectSimulator sim; // while running, replaces the client for the phone
 
   /// Ports are overridable so tests don't clash with a running connector.
   final int port;
@@ -39,7 +37,6 @@ class BridgeServer extends ChangeNotifier {
   BridgeServer({
     required this.lcu,
     required this.store,
-    required this.sim,
     this.port = wsPort,
     this.udpPort = discoveryPort,
   });
@@ -71,7 +68,6 @@ class BridgeServer extends ChangeNotifier {
       return;
     }
     lcu.addListener(_pushState);
-    sim.addListener(_pushState);
     lcu.addLog('Bridge listening on port $port');
   }
 
@@ -237,7 +233,6 @@ class BridgeServer extends ChangeNotifier {
 
   /// Everything the phone needs, stripped of secrets (chat JWTs etc.).
   Map<String, dynamic> _buildState() {
-    if (sim.running) return _buildSimState();
     final r = lcu.resources;
     final s = lcu.summoner;
     final lobby = r[LcuConnection.lobbyUri] as Map?;
@@ -299,34 +294,6 @@ class BridgeServer extends ChangeNotifier {
     };
   }
 
-  // Simulated champ select; uses the real summoner if the client is running.
-  Map<String, dynamic> _buildSimState() {
-    final s = lcu.summoner;
-    return {
-      'type': 'state',
-      'clientConnected': true,
-      'phase': sim.gameflowPhase,
-      'summoner': {
-        'riotId': s?.riotId ?? 'You#SIM',
-        'level': s?.level ?? 100,
-        'region': s?.region ?? 'EUW',
-        'rank': s?.soloRank,
-        'profileIconId': s?.profileIconId ?? 29,
-      },
-      'lobby': null,
-      'search': null,
-      'readyCheck': null,
-      'champSelect': {
-        ...buildChampSelectView(sim.session),
-        'pickable': ChampSelectSimulator.championPool,
-        'bannable': ChampSelectSimulator.championPool,
-        // the real favorites if the client is running, so they can be tried in the simulator
-        'favorites': lcu.favorites.isNotEmpty ? lcu.favorites : ChampSelectSimulator.favorites,
-        'runes': buildRunesView(sim.runePages, sim.currentRunePage),
-      },
-    };
-  }
-
   // ---------- commands ----------
 
   late final _lcuCommands = LcuCommands(lcu);
@@ -336,14 +303,6 @@ class BridgeServer extends ChangeNotifier {
     final action = msg['action'] as String? ?? '';
     void reply(bool ok, {String? error, Object? data}) =>
         ws.add(jsonEncode({'type': 'result', 'id': id, 'ok': ok, 'error': ?error, 'data': ?data}));
-
-    if (sim.running) {
-      if (action == 'recommendedRunes') {
-        return reply(true, data: sim.recommendedRunes(msg['championId'] as int? ?? 0));
-      }
-      final error = sim.handle(action, msg);
-      return reply(error == null, error: error);
-    }
 
     // Command + args go into the champ select recording (minus type/id).
     final args = Map.of(msg)..remove('type')..remove('id');
@@ -378,7 +337,6 @@ class BridgeServer extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     lcu.removeListener(_pushState);
-    sim.removeListener(_pushState);
     _pairingTimer?.cancel();
     _phone?.close();
     _http?.close(force: true);
