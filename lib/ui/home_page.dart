@@ -47,7 +47,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     super.dispose();
   }
 
-  // Tray icon color: green = phone connected, gold = client only, grey = nothing.
+  // Tray tooltip: phone connected / client only / nothing.
   void _syncTray() {
     _tray.setStatus(_bridge.phoneConnected
         ? TrayStatus.phone

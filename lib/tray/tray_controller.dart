@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
-/// What the tray icon color shows.
+/// Connection status, shown in the tray tooltip (the icon itself never changes).
 enum TrayStatus { idle, client, phone }
 
 /// System tray icon + menu. Left click opens the window, right click shows the menu.
@@ -16,6 +16,7 @@ class TrayController with TrayListener {
 
   Future<void> init() async {
     trayManager.addListener(this);
+    await trayManager.setIcon('assets/tray/client.ico'); // same gold icon as the app, always
     await setStatus(TrayStatus.idle);
     await trayManager.setContextMenu(Menu(items: [
       MenuItem(key: 'open', label: 'Open'),
@@ -25,17 +26,15 @@ class TrayController with TrayListener {
     ]));
   }
 
-  /// Swaps icon + tooltip; no-op if unchanged.
+  /// Updates the tooltip; no-op if unchanged.
   Future<void> setStatus(TrayStatus s) async {
     if (s == _status) return;
     _status = s;
-    final (icon, tip) = switch (s) {
-      TrayStatus.idle => ('idle', 'lolremote – no League Client'),
-      TrayStatus.client => ('client', 'lolremote – League Client connected'),
-      TrayStatus.phone => ('connected', 'lolremote – phone connected'),
-    };
-    await trayManager.setIcon('assets/tray/$icon.ico');
-    await trayManager.setToolTip(tip);
+    await trayManager.setToolTip(switch (s) {
+      TrayStatus.idle => 'lolremote – no League Client',
+      TrayStatus.client => 'lolremote – League Client connected',
+      TrayStatus.phone => 'lolremote – phone connected',
+    });
   }
 
   static Future<void> showWindow() async {
