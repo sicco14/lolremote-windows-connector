@@ -188,7 +188,12 @@ class LcuConnection extends ChangeNotifier {
     pickableIds = await fetch('/lol-champ-select/v1/pickable-champion-ids') ?? pickableIds;
     bannableIds = await fetch('/lol-champ-select/v1/bannable-champion-ids') ?? bannableIds;
     _addLog('Champion lists: ${pickableIds?.length ?? '-'} pickable, ${bannableIds?.length ?? '-'} bannable');
-    recorder.note('championLists', {'pickable': pickableIds?.length, 'bannable': bannableIds?.length});
+    recorder.note('championLists', {
+      'pickable': pickableIds?.length,
+      'bannable': bannableIds?.length,
+      // Short lists are suspicious (seen: 1 bannable in ranked); keep their content.
+      if ((bannableIds?.length ?? 0) < 10) 'bannableIds': bannableIds,
+    });
     notifyListeners();
   }
 

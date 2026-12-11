@@ -10,16 +10,23 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
       for (final a in (turn as List)) a as Map,
   ];
 
+  // The real client already flags the simultaneous bans as in progress during PLANNING,
+  // but nobody can act on them before BAN_PICK.
+  final planning = (session['timer'] as Map?)?['phase'] == 'PLANNING';
+
   // Cells with an action running right now (simultaneous bans/picks can have several).
   final acting = <int, String>{
-    for (final a in actions)
-      if (a['isInProgress'] == true && a['completed'] != true) a['actorCellId'] as int: a['type'] as String,
+    if (!planning)
+      for (final a in actions)
+        if (a['isInProgress'] == true && a['completed'] != true) a['actorCellId'] as int: a['type'] as String,
   };
 
-  final myAction = actions.cast<Map?>().firstWhere(
-        (a) => a!['actorCellId'] == localCell && a['isInProgress'] == true && a['completed'] != true,
-        orElse: () => null,
-      );
+  final myAction = planning
+      ? null
+      : actions.cast<Map?>().firstWhere(
+          (a) => a!['actorCellId'] == localCell && a['isInProgress'] == true && a['completed'] != true,
+          orElse: () => null,
+        );
 
   // Bans: completed ban actions, plus the revealed lists (enemy bans can be hidden until reveal).
   final bans = session['bans'] as Map? ?? const {};

@@ -79,7 +79,7 @@ void main() {
     h.advanceUntil(() => (h.view['positionSwaps'] as List).any((o) => o['state'] == 'RECEIVED'));
     final offer = (h.view['positionSwaps'] as List).cast<Map>().firstWhere((o) => o['state'] == 'RECEIVED');
     expect(h.me['position'], 'middle');
-    expect(h.sim.handle('swapAccept', {'kind': 'positionSwaps', 'id': offer['id']}), isNull);
+    expect(h.sim.handle('swapAccept', {'kind': 'positionSwaps', 'offerId': offer['id']}), isNull);
     expect(h.me['position'], 'utility'); // swapped with the support bot
   });
 
@@ -88,7 +88,7 @@ void main() {
     h.sim.start();
     h.advanceUntil(() => (h.view['pickOrderSwaps'] as List).isNotEmpty);
     final offer = (h.view['pickOrderSwaps'] as List).cast<Map>().firstWhere((o) => o['state'] == 'AVAILABLE');
-    expect(h.sim.handle('swapRequest', {'kind': 'pickOrderSwaps', 'id': offer['id']}), isNull);
+    expect(h.sim.handle('swapRequest', {'kind': 'pickOrderSwaps', 'offerId': offer['id']}), isNull);
     Map current() => (h.view['pickOrderSwaps'] as List).cast<Map>().firstWhere((o) => o['id'] == offer['id']);
     expect(current()['state'], 'SENT');
     h.advanceUntil(() => current()['state'] != 'SENT');
@@ -99,7 +99,7 @@ void main() {
     final h = SimHarness();
     h.sim.start();
     expect(h.sim.currentRunePage?['id'], 1);
-    expect(h.sim.handle('selectRunePage', {'id': 2}), isNull);
+    expect(h.sim.handle('selectRunePage', {'pageId': 2}), isNull);
     expect(h.sim.currentRunePage?['id'], 2);
 
     final rec = h.sim.recommendedRunes(80).first;

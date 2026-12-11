@@ -65,11 +65,12 @@ class LcuCommands {
         final path = _swapPaths[msg['kind']];
         if (path == null) throw CommandError('Unknown swap kind');
         final verb = action.substring(4).toLowerCase(); // request | accept | decline | cancel
-        return c.request('POST', '$_champSelect/$path/${msg['id']}/$verb');
+        // Not 'id': that key is the command's own request id.
+        return c.request('POST', '$_champSelect/$path/${msg['offerId']}/$verb');
 
       // runes
       case 'selectRunePage':
-        return c.request('PUT', '/lol-perks/v1/currentpage', msg['id']);
+        return c.request('PUT', '/lol-perks/v1/currentpage', msg['pageId']);
       case 'recommendedRunes':
         return _recommendedRunes(c, msg['championId'] as int? ?? 0, msg['position'] as String? ?? '');
       case 'applyRunes':
@@ -86,12 +87,15 @@ class LcuCommands {
     final cell = s['localPlayerCellId'];
     final actions = [for (final g in (s['actions'] as List? ?? const [])) ...(g as List).cast<Map>()];
     final mine = actions.where((a) => a['actorCellId'] == cell && a['completed'] != true);
+    // During PLANNING the client already marks the bans as in progress: hovering must go
+    // to the pick action (declare intent), and nothing can be locked yet.
+    if (s['timer']?['phase'] == 'PLANNING') {
+      final pick = allowPlanning ? mine.where((a) => a['type'] == 'pick').firstOrNull : null;
+      if (pick != null) return pick;
+      throw CommandError('Not your turn');
+    }
     final inProgress = mine.where((a) => a['isInProgress'] == true).firstOrNull;
     if (inProgress != null) return inProgress;
-    if (allowPlanning && s['timer']?['phase'] == 'PLANNING') {
-      final pick = mine.where((a) => a['type'] == 'pick').firstOrNull;
-      if (pick != null) return pick;
-    }
     throw CommandError('Not your turn');
   }
 

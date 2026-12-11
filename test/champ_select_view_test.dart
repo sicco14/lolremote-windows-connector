@@ -56,6 +56,14 @@ void main() {
     expect(text, isNot(contains('puuid')));
   });
 
+  // Real ranked sessions flag the simultaneous bans as in progress already during PLANNING.
+  test('no action and nobody acting during planning', () {
+    final s = session()..['timer'] = {'phase': 'PLANNING', 'adjustedTimeLeftInPhase': 10000, 'totalTimeInPhase': 10000};
+    final v = buildChampSelectView(s);
+    expect(v['myAction'], isNull);
+    expect((v['myTeam'] as List).every((p) => (p as Map)['acting'] == null), isTrue);
+  });
+
   test('time left never negative', () {
     expect(buildChampSelectView(session(), ageMs: 99999)['timeLeftMs'], 0);
   });

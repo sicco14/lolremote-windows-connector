@@ -287,7 +287,9 @@ class BridgeServer extends ChangeNotifier {
                 ageMs: DateTime.now().difference(lcu.receivedAt[LcuConnection.champSelectUri] ?? DateTime.now()).inMilliseconds,
               ),
               'pickable': lcu.pickableIds ?? const [],
-              'bannable': lcu.bannableIds ?? const [],
+              // The client returned a 1-entry bannable list in ranked; an empty list makes
+              // the phone offer every champion (the client still rejects invalid bans).
+              'bannable': (lcu.bannableIds?.length ?? 0) >= 10 ? lcu.bannableIds : const [],
               'runes': buildRunesView(
                 r[LcuConnection.runePagesUri] as List?,
                 r[LcuConnection.currentRunePageUri] as Map?,
