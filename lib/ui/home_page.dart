@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../bridge/bridge_server.dart';
+import '../bridge/pairing_store.dart';
 import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
 import '../tray/tray_controller.dart';
+import 'pairing_dialog.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final PairingStore store;
+
+  const HomePage({super.key, required this.store});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -15,6 +20,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WindowListener {
   final _lcu = LcuConnection()..start();
+  late final _bridge = BridgeServer(lcu: _lcu, store: widget.store)..start();
   late final _tray = TrayController(onPairNewPhone: _showPairing);
 
   @override
@@ -23,44 +29,51 @@ class _HomePageState extends State<HomePage> with WindowListener {
     windowManager.addListener(this);
     _tray.init();
     _lcu.addListener(_syncTray);
+    _bridge.addListener(_syncTray);
   }
 
   @override
   void dispose() {
     windowManager.removeListener(this);
     _lcu.removeListener(_syncTray);
+    _bridge.removeListener(_syncTray);
     _tray.dispose();
+    _bridge.dispose();
     _lcu.dispose();
     super.dispose();
   }
 
-  // Tray icon color follows the connection state.
+  // Tray icon color: green = phone connected, gold = client only, grey = nothing.
   void _syncTray() {
-    _tray.setStatus(_lcu.status == LcuStatus.connected ? TrayStatus.client : TrayStatus.idle);
+    _tray.setStatus(_bridge.phoneConnected
+        ? TrayStatus.phone
+        : _lcu.status == LcuStatus.connected
+            ? TrayStatus.client
+            : TrayStatus.idle);
   }
 
   // X button: hide to tray (preventClose is on, so the app keeps running).
   @override
   void onWindowClose() => windowManager.hide();
 
-  void _showPairing() {
-    // Placeholder until the phone bridge exists.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Pairing is coming in the next step')),
-    );
+  Future<void> _showPairing() async {
+    if (_bridge.pairingCode != null) return; // dialog already open (e.g. via tray)
+    _bridge.startPairing();
+    await showDialog<void>(context: context, builder: (_) => PairingDialog(bridge: _bridge));
+    _bridge.stopPairing(); // dialog closed (paired, cancelled or expired)
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: ListenableBuilder(
-        listenable: _lcu,
+        listenable: Listenable.merge([_lcu, _bridge]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
             _ClientCard(lcu: _lcu),
             const SizedBox(height: 12),
-            _PhoneCard(onPair: _showPairing),
+            _PhoneCard(bridge: _bridge, onPair: _showPairing),
             const SizedBox(height: 12),
             _DebugLog(lines: _lcu.log),
           ],
@@ -169,21 +182,62 @@ class _SummonerRow extends StatelessWidget {
 }
 
 class _PhoneCard extends StatelessWidget {
+  final BridgeServer bridge;
   final VoidCallback onPair;
 
-  const _PhoneCard({required this.onPair});
+  const _PhoneCard({required this.bridge, required this.onPair});
 
   @override
   Widget build(BuildContext context) {
-    // Static until the phone bridge (server + pairing) is built.
+    final theme = Theme.of(context);
+    final device = bridge.store.device;
+    if (bridge.startError != null) {
+      return _Section(title: 'Phone', ok: false, statusText: 'error', child: Text(bridge.startError!));
+    }
+    if (device == null) {
+      return _Section(
+        title: 'Phone',
+        ok: false,
+        statusText: 'not paired',
+        child: Row(
+          children: [
+            const Expanded(child: Text('No phone paired yet.')),
+            FilledButton.tonal(onPressed: onPair, child: const Text('Pair phone')),
+          ],
+        ),
+      );
+    }
+    final d = device.pairedAt;
     return _Section(
       title: 'Phone',
-      ok: false,
-      statusText: 'not paired',
-      child: Row(
+      ok: bridge.phoneConnected,
+      statusText: bridge.phoneConnected ? 'connected' : 'offline',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Expanded(child: Text('No phone connected yet.')),
-          FilledButton.tonal(onPressed: onPair, child: const Text('Pair phone')),
+          Row(
+            children: [
+              const Icon(Icons.smartphone, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(device.name, style: theme.textTheme.titleMedium),
+                    Text('Paired on ${d.day}.${d.month}.${d.year}', style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              TextButton(onPressed: bridge.unpair, child: const Text('Unpair')),
+              const Spacer(),
+              FilledButton.tonal(onPressed: onPair, child: const Text('Pair new phone')),
+            ],
+          ),
         ],
       ),
     );

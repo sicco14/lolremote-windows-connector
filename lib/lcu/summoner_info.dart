@@ -7,6 +7,7 @@ class SummonerInfo {
   final String gameName;
   final String tagLine;
   final int level;
+  final int profileIconId; // phone loads the image from CommunityDragon
   final String? region; // e.g. EUW
   final String? soloRank; // e.g. "Gold II", null if unranked
   final Uint8List? icon; // profile icon image bytes
@@ -15,6 +16,7 @@ class SummonerInfo {
     required this.gameName,
     required this.tagLine,
     required this.level,
+    required this.profileIconId,
     this.region,
     this.soloRank,
     this.icon,
@@ -48,6 +50,7 @@ class SummonerInfo {
       gameName: me['gameName'] as String? ?? me['displayName'] as String? ?? '?',
       tagLine: me['tagLine'] as String? ?? '',
       level: me['summonerLevel'] as int? ?? 0,
+      profileIconId: me['profileIconId'] as int? ?? 0,
       region: region,
       soloRank: rank,
       icon: icon,

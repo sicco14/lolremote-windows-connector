@@ -10,15 +10,28 @@ enum LcuStatus { searching, connected }
 
 /// Keeps a connection to the League Client alive: polls until the client
 /// is running, connects, and starts searching again when it closes.
+/// Also caches the latest value of every resource the phone needs.
 class LcuConnection extends ChangeNotifier {
   static const _retryInterval = Duration(seconds: 3); // how often we look for the client
   static const _maxLogLines = 200; // keep the UI log bounded
 
+  // LCU resources mirrored for the phone (exact URIs as they appear in events).
+  static const phaseUri = '/lol-gameflow/v1/gameflow-phase';
+  static const lobbyUri = '/lol-lobby/v2/lobby';
+  static const searchUri = '/lol-matchmaking/v1/search';
+  static const readyCheckUri = '/lol-matchmaking/v1/ready-check';
+  static const champSelectUri = '/lol-champ-select/v1/session';
+  static const _trackedUris = [phaseUri, lobbyUri, searchUri, readyCheckUri, champSelectUri];
+
   LcuStatus status = LcuStatus.searching;
-  String gameflowPhase = '-';
   LcuClient? client;
   SummonerInfo? summoner;
   final List<String> log = [];
+
+  /// Latest data per tracked URI; missing key = resource doesn't exist right now.
+  final Map<String, dynamic> resources = {};
+
+  String get gameflowPhase => resources[phaseUri] as String? ?? '-';
 
   Timer? _retryTimer;
   bool _connecting = false;
@@ -52,13 +65,23 @@ class LcuConnection extends ChangeNotifier {
       _addLog('Connected to League Client (port ${creds.port})');
       notifyListeners();
       _loadSummoner();
-      // Initial phase, since events only fire on changes.
-      gameflowPhase = (await c.request('GET', '/lol-gameflow/v1/gameflow-phase')).toString();
+      await _loadResources(c);
       notifyListeners();
     } catch (_) {
       // Client still starting up or not running: try again next tick.
     } finally {
       _connecting = false;
+    }
+  }
+
+  // Initial values, since events only fire on changes. 404 = doesn't exist (e.g. no lobby).
+  Future<void> _loadResources(LcuClient c) async {
+    for (final uri in _trackedUris) {
+      try {
+        resources[uri] = await c.request('GET', uri);
+      } catch (_) {
+        resources.remove(uri);
+      }
     }
   }
 
@@ -79,20 +102,27 @@ class LcuConnection extends ChangeNotifier {
   void _onDisconnected() {
     if (status != LcuStatus.connected) return;
     status = LcuStatus.searching;
-    gameflowPhase = '-';
     client = null;
     summoner = null;
+    resources.clear();
     _addLog('League Client disconnected');
     notifyListeners();
   }
 
   void _onEvent(LcuEvent e) {
-    if (e.uri == '/lol-gameflow/v1/gameflow-phase') {
-      gameflowPhase = e.data?.toString() ?? '-';
+    if (_trackedUris.contains(e.uri)) {
+      if (e.eventType == 'Delete') {
+        resources.remove(e.uri);
+      } else {
+        resources[e.uri] = e.data;
+      }
+    }
+    if (e.uri == phaseUri) {
       // Back in lobby/home after a game: level and rank may have changed.
       if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
     }
-    _addLog('${e.eventType} ${e.uri}${_summary(e)}');
+    // Queue timer ticks every second; keep it out of the log.
+    if (e.uri != searchUri) _addLog('${e.eventType} ${e.uri}${_summary(e)}');
     notifyListeners();
   }
 
@@ -100,14 +130,19 @@ class LcuConnection extends ChangeNotifier {
   String _summary(LcuEvent e) {
     final d = e.data;
     if (d is String) return ' -> $d';
-    if (e.uri == '/lol-champ-select/v1/session' && d is Map) {
+    if (e.uri == champSelectUri && d is Map) {
       final timer = d['timer'] as Map?;
       return ' -> phase=${timer?['phase']} cell=${d['localPlayerCellId']}';
     }
-    if (e.uri == '/lol-matchmaking/v1/ready-check' && d is Map) {
+    if (e.uri == readyCheckUri && d is Map) {
       return ' -> state=${d['state']} response=${d['playerResponse']}';
     }
     return '';
+  }
+
+  void addLog(String line) {
+    _addLog(line);
+    notifyListeners();
   }
 
   void _addLog(String line) {

@@ -34,6 +34,8 @@ class LcuClient {
   /// Topics we subscribe to on the WebSocket (WAMP 1.0 style).
   static const _topics = [
     'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase', // None/Lobby/Matchmaking/ReadyCheck/ChampSelect/InProgress...
+    'OnJsonApiEvent_lol-lobby_v2_lobby', // lobby (queue type, can start)
+    'OnJsonApiEvent_lol-matchmaking_v1_search', // queue timer + search state
     'OnJsonApiEvent_lol-matchmaking_v1_ready-check', // match found popup
     'OnJsonApiEvent_lol-champ-select_v1_session', // full champ select state
   ];

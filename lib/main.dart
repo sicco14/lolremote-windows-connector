@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'bridge/pairing_store.dart';
 import 'ui/home_page.dart';
 
 /// Passed by autostart: start in the tray without showing the window.
@@ -26,11 +27,16 @@ Future<void> main(List<String> args) async {
     }
   });
 
-  runApp(const ConnectorApp());
+  final store = PairingStore();
+  await store.load();
+
+  runApp(ConnectorApp(store: store));
 }
 
 class ConnectorApp extends StatelessWidget {
-  const ConnectorApp({super.key});
+  final PairingStore store;
+
+  const ConnectorApp({super.key, required this.store});
 
   // League-ish gold on dark blue.
   static const gold = Color(0xFFC8AA6E);
@@ -49,7 +55,7 @@ class ConnectorApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: background,
       ),
-      home: const HomePage(),
+      home: HomePage(store: store),
     );
   }
 }
