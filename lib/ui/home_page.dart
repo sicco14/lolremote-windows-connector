@@ -67,20 +67,59 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _bridge.stopPairing(); // dialog closed (paired, cancelled or expired)
   }
 
+  // ---------- window fits its content ----------
+
+  final _contentKey = GlobalKey();
+  static const _maxWindowHeight = 900.0; // beyond that the content scrolls
+  bool _fitScheduled = false;
+
+  // Called whenever the content changes size (cards, debug log opening/closing).
+  bool _onContentResized(SizeChangedLayoutNotification _) {
+    _scheduleFit();
+    return true;
+  }
+
+  void _scheduleFit() {
+    if (_fitScheduled) return;
+    _fitScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _fitScheduled = false;
+      final box = _contentKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !mounted) return;
+      // Title bar + borders = outer window size minus the area Flutter draws in.
+      final outer = await windowManager.getSize();
+      if (!mounted) return;
+      final frame = outer.height - MediaQuery.sizeOf(context).height;
+      final target = (box.size.height + frame).clamp(0.0, _maxWindowHeight);
+      if ((target - outer.height).abs() > 1) await windowManager.setSize(Size(outer.width, target));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _scheduleFit(); // status texts can change the height too
     return Scaffold(
       body: ListenableBuilder(
         listenable: Listenable.merge([_lcu, _bridge]),
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _ClientCard(lcu: _lcu),
-            const SizedBox(height: 12),
-            _PhoneCard(bridge: _bridge, onPair: _showPairing),
-            const SizedBox(height: 12),
-            _DebugLog(lines: _lcu.log, recorder: _lcu.recorder),
-          ],
+        builder: (context, _) => SingleChildScrollView(
+          child: NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: _onContentResized,
+            child: SizeChangedLayoutNotifier(
+              child: Padding(
+                key: _contentKey,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    _ClientCard(lcu: _lcu),
+                    const SizedBox(height: 12),
+                    _PhoneCard(bridge: _bridge, onPair: _showPairing),
+                    const SizedBox(height: 12),
+                    _DebugLog(lines: _lcu.log, recorder: _lcu.recorder),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

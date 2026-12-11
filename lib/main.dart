@@ -12,8 +12,8 @@ Future<void> main(List<String> args) async {
   await windowManager.ensureInitialized();
 
   const options = WindowOptions(
-    size: Size(400, 560), // compact, phone-like panel
-    minimumSize: Size(360, 420),
+    size: Size(400, 560), // compact, phone-like panel; the height then fits the content
+    minimumSize: Size(360, 200),
     center: true,
     title: 'lolremote connector',
   );
