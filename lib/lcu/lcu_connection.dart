@@ -31,6 +31,9 @@ class LcuConnection extends ChangeNotifier {
   /// Champions you may pick/ban in the current champ select (fetched when it starts).
   List<int>? pickableIds;
   List<int>? bannableIds;
+
+  /// Favorite champions per role ("top", "jungle", ...), as starred in the client.
+  Map<String, List<int>> favorites = const {};
   String? _lastTimerPhase; // refetch the lists when the champ select phase changes
 
   LcuStatus status = LcuStatus.searching;
@@ -83,6 +86,7 @@ class LcuConnection extends ChangeNotifier {
       notifyListeners();
       _loadSummoner();
       await _loadResources(c);
+      favorites = await _loadFavorites(c) ?? favorites; // also used by the simulator
       if (resources.containsKey(champSelectUri)) await _loadChampionLists(); // connected mid champ select
       notifyListeners();
     } catch (_) {
@@ -171,6 +175,21 @@ class LcuConnection extends ChangeNotifier {
     }
   }
 
+  // The client keeps favorites in its account settings: {"favorites": {"top": [150, 54]}}.
+  Future<Map<String, List<int>>?> _loadFavorites(LcuClient c) async {
+    try {
+      final res = await c.request('GET', '/lol-settings/v2/account/LCUPreferences/lol-champ-select') as Map?;
+      final favs = (res?['data'] as Map?)?['favorites'] as Map? ?? const {};
+      return {
+        for (final e in favs.entries)
+          if (e.value is List) e.key as String: (e.value as List).whereType<int>().toList(),
+      };
+    } catch (e) {
+      _addLog('Favorites failed: $e');
+      return null;
+    }
+  }
+
   Future<void> _loadChampionLists() async {
     final c = client;
     if (c == null) return;
@@ -187,6 +206,7 @@ class LcuConnection extends ChangeNotifier {
 
     pickableIds = await fetch('/lol-champ-select/v1/pickable-champion-ids') ?? pickableIds;
     bannableIds = await fetch('/lol-champ-select/v1/bannable-champion-ids') ?? bannableIds;
+    favorites = await _loadFavorites(c) ?? favorites;
     _addLog('Champion lists: ${pickableIds?.length ?? '-'} pickable, ${bannableIds?.length ?? '-'} bannable');
     recorder.note('championLists', {
       'pickable': pickableIds?.length,

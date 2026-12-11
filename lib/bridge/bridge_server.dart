@@ -290,6 +290,7 @@ class BridgeServer extends ChangeNotifier {
               // The client returned a 1-entry bannable list in ranked; an empty list makes
               // the phone offer every champion (the client still rejects invalid bans).
               'bannable': (lcu.bannableIds?.length ?? 0) >= 10 ? lcu.bannableIds : const [],
+              'favorites': lcu.favorites,
               'runes': buildRunesView(
                 r[LcuConnection.runePagesUri] as List?,
                 r[LcuConnection.currentRunePageUri] as Map?,
@@ -319,6 +320,8 @@ class BridgeServer extends ChangeNotifier {
         ...buildChampSelectView(sim.session),
         'pickable': ChampSelectSimulator.championPool,
         'bannable': ChampSelectSimulator.championPool,
+        // the real favorites if the client is running, so they can be tried in the simulator
+        'favorites': lcu.favorites.isNotEmpty ? lcu.favorites : ChampSelectSimulator.favorites,
         'runes': buildRunesView(sim.runePages, sim.currentRunePage),
       },
     };
