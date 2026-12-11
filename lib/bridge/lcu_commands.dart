@@ -51,8 +51,14 @@ class LcuCommands {
         return c.request('PATCH', '$_champSelect/actions/${a['id']}', {'championId': msg['championId']});
       case 'lock':
         final a = _myAction(allowPlanning: false);
-        if ((a['championId'] as int? ?? 0) == 0) throw CommandError('Choose a champion first');
-        return c.request('POST', '$_champSelect/actions/${a['id']}/complete');
+        final champ = a['championId'] as int? ?? 0;
+        if (champ == 0) throw CommandError('Choose a champion first');
+        // PATCH with completed=true is what the client itself does; /complete as fallback.
+        try {
+          return await c.request('PATCH', '$_champSelect/actions/${a['id']}', {'championId': champ, 'completed': true});
+        } catch (_) {
+          return c.request('POST', '$_champSelect/actions/${a['id']}/complete');
+        }
       case 'setSpells':
         return c.request('PATCH', '$_champSelect/my-selection', {'spell1Id': msg['spell1'], 'spell2Id': msg['spell2']});
       case 'swapRequest' || 'swapAccept' || 'swapDecline' || 'swapCancel':

@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../bridge/bridge_server.dart';
 import '../bridge/pairing_store.dart';
+import '../lcu/debug_recorder.dart';
 import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
@@ -80,7 +84,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
             const SizedBox(height: 12),
             _SimulatorCard(sim: _sim, myName: _lcu.summoner?.riotId),
             const SizedBox(height: 12),
-            _DebugLog(lines: _lcu.log),
+            _DebugLog(lines: _lcu.log, recorder: _lcu.recorder),
           ],
         ),
       ),
@@ -280,8 +284,15 @@ class _SimulatorCard extends StatelessWidget {
 /// Collapsible event log, mostly for development.
 class _DebugLog extends StatelessWidget {
   final List<String> lines;
+  final DebugRecorder recorder;
 
-  const _DebugLog({required this.lines});
+  const _DebugLog({required this.lines, required this.recorder});
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: recorder.sessionLog));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Log copied to clipboard')));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -291,6 +302,25 @@ class _DebugLog extends StatelessWidget {
       child: ExpansionTile(
         title: Text('Debug log', style: Theme.of(context).textTheme.titleSmall),
         children: [
+          // Copies the whole session log, not just the lines shown below.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => _copy(context),
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copy log'),
+                ),
+                // Opens %APPDATA%\lolremote (connector.log + champ select recordings).
+                TextButton.icon(
+                  onPressed: () => Process.run('explorer', [recorder.folder]),
+                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: const Text('Open folder'),
+                ),
+              ],
+            ),
+          ),
           SizedBox(
             height: 200,
             child: ListView.builder(

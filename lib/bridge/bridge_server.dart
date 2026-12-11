@@ -340,12 +340,16 @@ class BridgeServer extends ChangeNotifier {
       return reply(error == null, error: error);
     }
 
+    // Command + args go into the champ select recording (minus type/id).
+    final args = Map.of(msg)..remove('type')..remove('id');
     try {
       final data = await _lcuCommands.run(action, msg);
       lcu.addLog('Phone: $action');
+      lcu.recorder.note('command', {'args': args, 'ok': true});
       reply(true, data: action == 'recommendedRunes' ? data : null); // other results aren't needed
     } catch (e) {
       lcu.addLog('Phone: $action failed: $e');
+      lcu.recorder.note('command', {'args': args, 'ok': false, 'error': e.toString()});
       reply(false, error: _friendlyError(e));
     }
   }
@@ -357,8 +361,17 @@ class BridgeServer extends ChangeNotifier {
     return match?.group(1) ?? text;
   }
 
+  // Set in dispose(); socket callbacks may still fire afterwards.
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     lcu.removeListener(_pushState);
     sim.removeListener(_pushState);
     _pairingTimer?.cancel();

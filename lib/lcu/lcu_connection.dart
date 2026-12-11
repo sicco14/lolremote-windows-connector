@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'debug_recorder.dart';
 import 'lcu_client.dart';
 import 'lcu_credentials.dart';
 import 'summoner_info.dart';
@@ -49,7 +50,11 @@ class LcuConnection extends ChangeNotifier {
   bool _connecting = false;
   bool _loadingSummoner = false;
 
+  /// Log file + champ select recordings for debugging.
+  final recorder = DebugRecorder();
+
   void start() {
+    recorder.start();
     _tryConnect();
     _retryTimer = Timer.periodic(_retryInterval, (_) => _tryConnect());
   }
@@ -144,8 +149,13 @@ class LcuConnection extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Pickable/bannable lists aren't pushed as events: fetch at start and on each phase change.
+  // Pickable/bannable lists aren't pushed as events: fetch on each phase change, and keep
+  // retrying while one is still empty (the client can return [] early in champ select).
+  static const _listRetryInterval = Duration(seconds: 2);
+  DateTime? _lastListFetch;
+
   void _onChampSelectChanged(LcuEvent e) {
+    recorder.champSelectEvent(e.eventType, e.data);
     if (e.eventType == 'Delete') {
       pickableIds = null;
       bannableIds = null;
@@ -153,21 +163,33 @@ class LcuConnection extends ChangeNotifier {
       return;
     }
     final phase = (e.data as Map?)?['timer']?['phase'] as String?;
-    if (phase == _lastTimerPhase && pickableIds != null) return;
-    _lastTimerPhase = phase;
-    _loadChampionLists();
+    final listsMissing = (pickableIds?.isEmpty ?? true) || (bannableIds?.isEmpty ?? true);
+    final retryDue = _lastListFetch == null || DateTime.now().difference(_lastListFetch!) > _listRetryInterval;
+    if (phase != _lastTimerPhase || (listsMissing && retryDue)) {
+      _lastTimerPhase = phase;
+      _loadChampionLists();
+    }
   }
 
   Future<void> _loadChampionLists() async {
     final c = client;
     if (c == null) return;
-    try {
-      pickableIds = ((await c.request('GET', '/lol-champ-select/v1/pickable-champion-ids')) as List).cast<int>();
-      bannableIds = ((await c.request('GET', '/lol-champ-select/v1/bannable-champion-ids')) as List).cast<int>();
-      notifyListeners();
-    } catch (_) {
-      // Not in champ select anymore.
+    _lastListFetch = DateTime.now();
+    // Fetched separately: one failing (e.g. bans not open yet) shouldn't drop the other.
+    Future<List<int>?> fetch(String path) async {
+      try {
+        return ((await c.request('GET', path)) as List).cast<int>();
+      } catch (e) {
+        _addLog('$path failed: $e');
+        return null;
+      }
     }
+
+    pickableIds = await fetch('/lol-champ-select/v1/pickable-champion-ids') ?? pickableIds;
+    bannableIds = await fetch('/lol-champ-select/v1/bannable-champion-ids') ?? bannableIds;
+    _addLog('Champion lists: ${pickableIds?.length ?? '-'} pickable, ${bannableIds?.length ?? '-'} bannable');
+    recorder.note('championLists', {'pickable': pickableIds?.length, 'bannable': bannableIds?.length});
+    notifyListeners();
   }
 
   // Short human-readable hint per event, so the log stays readable.
@@ -193,12 +215,14 @@ class LcuConnection extends ChangeNotifier {
     final t = DateTime.now().toIso8601String().substring(11, 19); // HH:mm:ss
     log.insert(0, '[$t] $line');
     if (log.length > _maxLogLines) log.removeLast();
+    recorder.logLine('[$t] $line');
   }
 
   @override
   void dispose() {
     _retryTimer?.cancel();
     client?.close();
+    recorder.close();
     super.dispose();
   }
 }
