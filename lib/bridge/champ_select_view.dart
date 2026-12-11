@@ -1,0 +1,82 @@
+/// Turns the raw LCU champ select session into the compact view the phone renders.
+/// Drops secrets (chat JWTs, puuids) and precomputes "who is acting", bans and my action.
+///
+/// [ageMs] = how long ago the session was received; used to send an up-to-date
+/// remaining time, so the phone can anchor its countdown on arrival.
+Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
+  final localCell = session['localPlayerCellId'] as int? ?? -1;
+  final actions = [
+    for (final turn in (session['actions'] as List? ?? const []))
+      for (final a in (turn as List)) a as Map,
+  ];
+
+  // Cells with an action running right now (simultaneous bans/picks can have several).
+  final acting = <int, String>{
+    for (final a in actions)
+      if (a['isInProgress'] == true && a['completed'] != true) a['actorCellId'] as int: a['type'] as String,
+  };
+
+  final myAction = actions.cast<Map?>().firstWhere(
+        (a) => a!['actorCellId'] == localCell && a['isInProgress'] == true && a['completed'] != true,
+        orElse: () => null,
+      );
+
+  // Bans: completed ban actions, plus the revealed lists (enemy bans can be hidden until reveal).
+  final bans = session['bans'] as Map? ?? const {};
+  Set<int> banIds(bool ally, String revealedKey) => {
+        for (final a in actions)
+          if (a['type'] == 'ban' && a['completed'] == true && a['isAllyAction'] == ally && (a['championId'] as int? ?? 0) > 0)
+            a['championId'] as int,
+        for (final id in (bans[revealedKey] as List? ?? const []))
+          if ((id as int) > 0) id,
+      };
+
+  Map<String, dynamic> player(Map p, {required bool ally}) {
+    final cell = p['cellId'] as int;
+    final hidden = p['nameVisibilityType'] == 'HIDDEN' || (p['gameName'] as String? ?? '').isEmpty;
+    return {
+      'cellId': cell,
+      'championId': p['championId'] ?? 0, // locked or currently hovered by the server
+      'pickIntent': p['championPickIntent'] ?? 0, // ally hover/declared intent
+      'position': p['assignedPosition'] ?? '',
+      'spell1': p['spell1Id'] ?? 0,
+      'spell2': p['spell2Id'] ?? 0,
+      'name': hidden ? null : '${p['gameName']}${(p['tagLine'] as String? ?? '').isEmpty ? '' : '#${p['tagLine']}'}',
+      'isMe': ally && cell == localCell,
+      'acting': acting[cell], // "ban" | "pick" | null
+    };
+  }
+
+  final timer = session['timer'] as Map? ?? const {};
+  final left = (timer['adjustedTimeLeftInPhase'] as num? ?? 0).toInt() - ageMs;
+
+  return {
+    'localCellId': localCell,
+    'phase': timer['phase'] ?? '', // PLANNING | BAN_PICK | FINALIZATION | GAME_STARTING
+    'timeLeftMs': left < 0 ? 0 : left,
+    'totalTimeMs': (timer['totalTimeInPhase'] as num? ?? 0).toInt(),
+    'isInfinite': timer['isInfinite'] == true,
+    'isCustomGame': session['isCustomGame'] == true,
+    'numBans': bans['numBans'] ?? 0,
+    'myBans': banIds(true, 'myTeamBans').toList(),
+    'theirBans': banIds(false, 'theirTeamBans').toList(),
+    'myTeam': [for (final p in (session['myTeam'] as List? ?? const [])) player(p as Map, ally: true)],
+    'theirTeam': [for (final p in (session['theirTeam'] as List? ?? const [])) player(p as Map, ally: false)],
+    'myAction': myAction == null
+        ? null
+        : {
+            'id': myAction['id'],
+            'type': myAction['type'],
+            'championId': myAction['championId'] ?? 0,
+          },
+    // Swap/trade offers as the client lists them: {id, cellId, state}
+    'pickOrderSwaps': _offers(session['pickOrderSwaps']),
+    'positionSwaps': _offers(session['positionSwaps']),
+    'trades': _offers(session['trades']),
+  };
+}
+
+List<Map<String, dynamic>> _offers(Object? list) => [
+      for (final o in (list as List? ?? const []))
+        {'id': (o as Map)['id'], 'cellId': o['cellId'], 'state': o['state']},
+    ];

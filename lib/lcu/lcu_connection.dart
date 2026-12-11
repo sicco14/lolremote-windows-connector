@@ -31,6 +31,9 @@ class LcuConnection extends ChangeNotifier {
   /// Latest data per tracked URI; missing key = resource doesn't exist right now.
   final Map<String, dynamic> resources = {};
 
+  /// When each resource last changed (for timers that count down between events).
+  final Map<String, DateTime> receivedAt = {};
+
   String get gameflowPhase => resources[phaseUri] as String? ?? '-';
 
   Timer? _retryTimer;
@@ -79,6 +82,7 @@ class LcuConnection extends ChangeNotifier {
     for (final uri in _trackedUris) {
       try {
         resources[uri] = await c.request('GET', uri);
+        receivedAt[uri] = DateTime.now();
       } catch (_) {
         resources.remove(uri);
       }
@@ -115,6 +119,7 @@ class LcuConnection extends ChangeNotifier {
         resources.remove(e.uri);
       } else {
         resources[e.uri] = e.data;
+        receivedAt[e.uri] = DateTime.now();
       }
     }
     if (e.uri == phaseUri) {

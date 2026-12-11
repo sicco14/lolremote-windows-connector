@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../lcu/lcu_connection.dart';
+import 'champ_select_view.dart';
 import 'pairing_store.dart';
 
 /// LAN server the phone talks to.
@@ -263,7 +264,12 @@ class BridgeServer extends ChangeNotifier {
               'playerResponse': ready['playerResponse'],
               'timer': ready['timer'],
             },
-      'champSelect': cs == null ? null : (Map.of(cs)..remove('chatDetails')),
+      'champSelect': cs == null
+          ? null
+          : buildChampSelectView(
+              cs,
+              ageMs: DateTime.now().difference(lcu.receivedAt[LcuConnection.champSelectUri] ?? DateTime.now()).inMilliseconds,
+            ),
     };
   }
 
