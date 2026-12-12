@@ -66,9 +66,19 @@ class _HomePageState extends State<HomePage> with WindowListener {
   Future<void> _showPairing() async {
     if (_bridge.pairing) return; // dialog already open (e.g. via tray)
     _bridge.startPairing();
+    // The window is only as tall as the cards; the dialog (QR + code) needs more room.
+    _dialogOpen = true;
+    final size = await windowManager.getSize();
+    if (size.height < _pairingWindowHeight) await windowManager.setSize(Size(size.width, _pairingWindowHeight));
+    if (!mounted) return;
     await showDialog<void>(context: context, builder: (_) => PairingDialog(bridge: _bridge));
     _bridge.stopPairing(); // dialog closed (paired, cancelled or expired)
+    _dialogOpen = false;
+    _scheduleFit(); // back to content height
   }
+
+  static const _pairingWindowHeight = 640.0;
+  bool _dialogOpen = false; // no auto-fit while the pairing dialog needs the space
 
   // ---------- window fits its content ----------
 
@@ -87,6 +97,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _fitScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _fitScheduled = false;
+      if (_dialogOpen) return;
       final box = _contentKey.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !mounted) return;
       // Title bar + borders = outer window size minus the area Flutter draws in.

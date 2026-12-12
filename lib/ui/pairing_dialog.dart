@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../bridge/phone_bridge.dart';
 import '../relay/relay_client.dart';
@@ -54,12 +55,12 @@ class _PairingDialogState extends State<PairingDialog> {
 
     return AlertDialog(
       title: const Text('Pair phone'),
+      // Scrolls if the window is still too small (e.g. maximized window un-maximized meanwhile).
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Open app.lolremote.com on your phone and enter:', textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          _code(theme, widget.bridge.relay),
+          ..._code(theme, widget.bridge.relay),
           const SizedBox(height: 8),
           Text(
             'Expires in ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
@@ -71,24 +72,46 @@ class _PairingDialogState extends State<PairingDialog> {
     );
   }
 
-  Widget _code(ThemeData theme, RelayClient relay) {
+  // QR code (opens the web app with the code) + the code to type in.
+  List<Widget> _code(ThemeData theme, RelayClient relay) {
     final code = relay.pairCode;
-    if (code != null) {
-      return SelectableText(
+    if (code == null) {
+      final waiting = relay.status != RelayStatus.offline;
+      return [
+        Text(
+          waiting ? 'Getting code …' : 'No connection to lolremote.com. Check your internet connection.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(color: waiting ? null : theme.colorScheme.error),
+        ),
+      ];
+    }
+    final appUrl = RelayClient.appUrl;
+    return [
+      const Text('Scan with your phone camera:', textAlign: TextAlign.center),
+      const SizedBox(height: 12),
+      // White quiet zone around the code, scanners need the contrast.
+      Container(
+        color: Colors.white,
+        padding: const EdgeInsets.all(10),
+        // Plain painter with a fixed size: QrImageView uses a LayoutBuilder, which breaks
+        // inside AlertDialog (it measures its content's intrinsic size).
+        child: CustomPaint(
+          size: const Size.square(180),
+          painter: QrPainter(data: '$appUrl/?pair=$code', version: QrVersions.auto),
+        ),
+      ),
+      const SizedBox(height: 16),
+      Text('or open ${Uri.parse(appUrl).host} and enter', textAlign: TextAlign.center),
+      const SizedBox(height: 4),
+      SelectableText(
         // "123 456" is easier to read off the screen
         '${code.substring(0, 3)} ${code.substring(3)}',
-        style: theme.textTheme.displayMedium?.copyWith(
+        style: theme.textTheme.displaySmall?.copyWith(
           letterSpacing: 6,
           fontWeight: FontWeight.bold,
           color: theme.colorScheme.primary,
         ),
-      );
-    }
-    final waiting = relay.status != RelayStatus.offline;
-    return Text(
-      waiting ? 'Getting code …' : 'No connection to lolremote.com. Check your internet connection.',
-      textAlign: TextAlign.center,
-      style: theme.textTheme.bodyMedium?.copyWith(color: waiting ? null : theme.colorScheme.error),
-    );
+      ),
+    ];
   }
 }
