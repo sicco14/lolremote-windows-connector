@@ -18,7 +18,7 @@ class RelayClient extends ChangeNotifier {
   /// Override with LOLREMOTE_RELAY_URL, e.g. ws://127.0.0.1:8080/connector for a local relay.
   static final defaultUrl = Platform.environment['LOLREMOTE_RELAY_URL'] ?? 'wss://relay.lolremote.com/connector';
 
-  /// The web app (served by the relay); the pairing QR code opens it with ?pair=<code>.
+  /// The web app (served by the relay), named in the pairing dialog.
   /// Override with LOLREMOTE_APP_URL, e.g. http://127.0.0.1:8080 for a local relay.
   static final appUrl = Platform.environment['LOLREMOTE_APP_URL'] ?? 'https://app.lolremote.com';
 

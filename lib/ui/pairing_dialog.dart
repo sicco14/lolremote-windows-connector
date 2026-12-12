@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../bridge/phone_bridge.dart';
 import '../relay/relay_client.dart';
@@ -72,7 +71,7 @@ class _PairingDialogState extends State<PairingDialog> {
     );
   }
 
-  // QR code (opens the web app with the code) + the code to type in.
+  // The code to type into the web app.
   List<Widget> _code(ThemeData theme, RelayClient relay) {
     final code = relay.pairCode;
     if (code == null) {
@@ -85,28 +84,13 @@ class _PairingDialogState extends State<PairingDialog> {
         ),
       ];
     }
-    final appUrl = RelayClient.appUrl;
     return [
-      const Text('Scan with your phone camera:', textAlign: TextAlign.center),
+      Text('Open ${Uri.parse(RelayClient.appUrl).host} on your phone and enter:', textAlign: TextAlign.center),
       const SizedBox(height: 12),
-      // White quiet zone around the code, scanners need the contrast.
-      Container(
-        color: Colors.white,
-        padding: const EdgeInsets.all(10),
-        // Plain painter with a fixed size: QrImageView uses a LayoutBuilder, which breaks
-        // inside AlertDialog (it measures its content's intrinsic size).
-        child: CustomPaint(
-          size: const Size.square(180),
-          painter: QrPainter(data: '$appUrl/?pair=$code', version: QrVersions.auto),
-        ),
-      ),
-      const SizedBox(height: 16),
-      Text('or open ${Uri.parse(appUrl).host} and enter', textAlign: TextAlign.center),
-      const SizedBox(height: 4),
       SelectableText(
         // "123 456" is easier to read off the screen
         '${code.substring(0, 3)} ${code.substring(3)}',
-        style: theme.textTheme.displaySmall?.copyWith(
+        style: theme.textTheme.displayMedium?.copyWith(
           letterSpacing: 6,
           fontWeight: FontWeight.bold,
           color: theme.colorScheme.primary,
