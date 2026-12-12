@@ -10,6 +10,7 @@ import '../lcu/debug_recorder.dart';
 import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
+import '../relay/relay_client.dart';
 import '../tray/tray_controller.dart';
 import 'pairing_dialog.dart';
 
@@ -24,7 +25,8 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WindowListener {
   final _lcu = LcuConnection()..start();
-  late final _bridge = BridgeServer(lcu: _lcu, store: widget.store)..start();
+  late final _relay = RelayClient(store: widget.store, pcName: Platform.localHostname, log: _lcu.addLog);
+  late final _bridge = BridgeServer(lcu: _lcu, store: widget.store, relay: _relay)..start();
   late final _tray = TrayController(onPairNewPhone: _showPairing);
 
   @override
@@ -43,6 +45,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _bridge.removeListener(_syncTray);
     _tray.dispose();
     _bridge.dispose();
+    _relay.dispose();
     _lcu.dispose();
     super.dispose();
   }
@@ -234,18 +237,29 @@ class _PhoneCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final device = bridge.store.device;
-    if (bridge.startError != null) {
-      return _Section(title: 'Phone', ok: false, statusText: 'error', child: Text(bridge.startError!));
-    }
+    // Connection paths below the card content: internet relay + LAN problems.
+    final footer = <Widget>[
+      const SizedBox(height: 8),
+      _RelayLine(relay: bridge.relay),
+      if (bridge.startError != null)
+        Text('Wi-Fi mode unavailable: ${bridge.startError}',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+    ];
     if (device == null) {
       return _Section(
         title: 'Phone',
         ok: false,
         statusText: 'not paired',
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Expanded(child: Text('No phone paired yet.')),
-            FilledButton.tonal(onPressed: onPair, child: const Text('Pair phone')),
+            Row(
+              children: [
+                const Expanded(child: Text('No phone paired yet.')),
+                FilledButton.tonal(onPressed: onPair, child: const Text('Pair phone')),
+              ],
+            ),
+            ...footer,
           ],
         ),
       );
@@ -254,7 +268,7 @@ class _PhoneCard extends StatelessWidget {
     return _Section(
       title: 'Phone',
       ok: bridge.phoneConnected,
-      statusText: bridge.phoneConnected ? 'connected' : 'offline',
+      statusText: bridge.phoneConnected ? 'connected via ${bridge.phoneVia}' : 'offline',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -281,8 +295,34 @@ class _PhoneCard extends StatelessWidget {
               FilledButton.tonal(onPressed: onPair, child: const Text('Pair new phone')),
             ],
           ),
+          ...footer,
         ],
       ),
+    );
+  }
+}
+
+/// "Internet: online" — whether phones can reach this PC through the relay.
+class _RelayLine extends StatelessWidget {
+  final RelayClient? relay;
+
+  const _RelayLine({required this.relay});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = relay;
+    if (r == null) return const SizedBox.shrink();
+    final (color, text) = switch (r.status) {
+      RelayStatus.online => (Colors.green, 'Internet relay: online'),
+      RelayStatus.connecting => (Colors.orange, 'Internet relay: connecting …'),
+      RelayStatus.offline => (Colors.orange, 'Internet relay: offline (Wi-Fi only)'),
+    };
+    return Row(
+      children: [
+        Icon(Icons.circle, size: 8, color: color),
+        const SizedBox(width: 6),
+        Text(text, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 }

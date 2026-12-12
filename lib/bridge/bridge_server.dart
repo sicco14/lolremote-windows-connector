@@ -6,12 +6,17 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../lcu/lcu_connection.dart';
+import '../relay/relay_client.dart';
 import 'champ_select_view.dart';
 import 'lcu_commands.dart';
 import 'pairing_store.dart';
 
-/// LAN server the phone talks to.
+/// Connects the paired phone to the League Client, two ways:
+/// - LAN (Android app on the same Wi-Fi), described below;
+/// - internet relay via [RelayClient] (web app, mobile data). Same state and
+///   commands, wrapped by the relay; the token check stays here.
 ///
+/// LAN:
 /// - UDP discovery: phone broadcasts "lolremote-discover" to [discoveryPort],
 ///   we answer with name/id/port.
 /// - WebSocket on `ws://PC-IP:47123/ws`. First message must be
@@ -29,6 +34,7 @@ class BridgeServer extends ChangeNotifier {
 
   final LcuConnection lcu;
   final PairingStore store;
+  final RelayClient? relay; // null in tests without relay
 
   /// Ports are overridable so tests don't clash with a running connector.
   final int port;
@@ -37,13 +43,15 @@ class BridgeServer extends ChangeNotifier {
   BridgeServer({
     required this.lcu,
     required this.store,
+    this.relay,
     this.port = wsPort,
     this.udpPort = discoveryPort,
   });
 
   HttpServer? _http;
   RawDatagramSocket? _udp;
-  WebSocket? _phone; // the one authenticated phone connection
+  WebSocket? _phone; // the authenticated phone on the LAN
+  bool _relayPhone = false; // the paired phone is connected through the relay
   String? startError; // e.g. port already in use
 
   /// Active pairing code (shown in the connector), null when not pairing.
@@ -52,10 +60,15 @@ class BridgeServer extends ChangeNotifier {
   Timer? _pairingTimer;
   int _failedPairAttempts = 0;
 
-  bool get phoneConnected => _phone != null;
+  bool get phoneConnected => _phone != null || _relayPhone;
+
+  /// How the phone is connected, for the UI.
+  String? get phoneVia => _phone != null ? 'Wi-Fi' : (_relayPhone ? 'internet' : null);
   String get pcName => Platform.localHostname;
 
   Future<void> start() async {
+    lcu.addListener(_pushState); // before the LAN ports: the relay works without them
+    _startRelay();
     try {
       _http = await HttpServer.bind(InternetAddress.anyIPv4, port);
       _http!.listen(_onHttpRequest);
@@ -67,8 +80,39 @@ class BridgeServer extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    lcu.addListener(_pushState);
     lcu.addLog('Bridge listening on port $port');
+  }
+
+  // ---------- relay ----------
+
+  /// Hooks the relay up; runs even if the LAN ports failed (the relay needs none).
+  void _startRelay() {
+    final r = relay;
+    if (r == null) return;
+    r.onPairRequest = (device) async {
+      if (pairingCode == null) return null; // only while the pairing dialog is open
+      final paired = await _completePairing(device);
+      return paired.token;
+    };
+    r.onPhoneHello = (token) => store.device != null && token == store.device!.token;
+    r.onPhoneAccepted = () {
+      _relayPhone = true;
+      _lastSentRelayState = null; // full state first
+      lcu.addLog('Phone connected via internet (${store.device?.name})');
+      notifyListeners();
+      _pushState();
+    };
+    r.onFromPhone = (msg) {
+      if (_relayPhone && msg['type'] == 'cmd') _handleCommand(r.sendToPhone, msg);
+    };
+    r.onPhoneGone = () {
+      if (!_relayPhone) return;
+      _relayPhone = false;
+      lcu.addLog('Phone disconnected (internet)');
+      notifyListeners();
+    };
+    r.addListener(notifyListeners); // relay status + code changes show in the UI
+    r.start();
   }
 
   // ---------- discovery ----------
@@ -95,6 +139,7 @@ class BridgeServer extends ChangeNotifier {
     _failedPairAttempts = 0;
     _pairingTimer?.cancel();
     _pairingTimer = Timer(pairingCodeLifetime, stopPairing);
+    relay?.requestPairCode(); // 6-digit code for the web app
     notifyListeners();
   }
 
@@ -102,13 +147,31 @@ class BridgeServer extends ChangeNotifier {
     _pairingTimer?.cancel();
     pairingCode = null;
     pairingExpires = null;
+    relay?.cancelPairCode();
     notifyListeners();
+  }
+
+  /// New phone (LAN or relay): new token, and whatever was connected before is unpaired.
+  Future<PairedDevice> _completePairing(String deviceName) async {
+    final name = deviceName.trim().isEmpty ? 'Phone' : deviceName.trim();
+    final device = await store.pair(name);
+    stopPairing();
+    _disconnectPhones();
+    lcu.addLog('Paired with ${device.name}');
+    return device;
+  }
+
+  void _disconnectPhones() {
+    _phone?.close(4001, 'unpaired');
+    _phone = null;
+    if (_relayPhone) relay?.kickPhone();
+    _relayPhone = false;
   }
 
   Future<void> unpair() async {
     await store.unpair();
-    await _phone?.close(4001, 'unpaired');
-    _phone = null;
+    _disconnectPhones();
+    relay?.kickPhone(); // also if the phone is offline right now: nothing to keep
     lcu.addLog('Phone unpaired');
     notifyListeners();
   }
@@ -154,7 +217,7 @@ class BridgeServer extends ChangeNotifier {
           }
           return;
         }
-        if (msg['type'] == 'cmd') _handleCommand(ws, msg);
+        if (msg['type'] == 'cmd') _handleCommand((m) => ws.add(jsonEncode(m)), msg);
       },
       onDone: () {
         authTimer.cancel();
@@ -184,10 +247,7 @@ class BridgeServer extends ChangeNotifier {
           ws.add(jsonEncode({'type': 'error', 'message': 'Invalid or expired pairing code'}));
           return false;
         }
-        final name = (msg['device']?.toString() ?? 'Phone').trim();
-        final device = await store.pair(name.isEmpty ? 'Phone' : name);
-        stopPairing();
-        lcu.addLog('Paired with ${device.name}');
+        final device = await _completePairing(msg['device']?.toString() ?? 'Phone');
         ws.add(jsonEncode({
           'type': 'paired',
           'token': device.token,
@@ -222,14 +282,21 @@ class BridgeServer extends ChangeNotifier {
   // LcuConnection also notifies for log lines; only send when the state actually changed.
   void _pushState() {
     final ws = _phone;
-    if (ws == null) return;
-    final json = jsonEncode(_buildState());
-    if (json == _lastSentState) return;
-    _lastSentState = json;
-    ws.add(json);
+    if (ws == null && !_relayPhone) return;
+    final state = _buildState();
+    final json = jsonEncode(state);
+    if (ws != null && json != _lastSentState) {
+      _lastSentState = json;
+      ws.add(json);
+    }
+    if (_relayPhone && json != _lastSentRelayState) {
+      _lastSentRelayState = json;
+      relay?.sendToPhone(state);
+    }
   }
 
   String? _lastSentState;
+  String? _lastSentRelayState;
 
   /// Everything the phone needs, stripped of secrets (chat JWTs etc.).
   Map<String, dynamic> _buildState() {
@@ -298,11 +365,12 @@ class BridgeServer extends ChangeNotifier {
 
   late final _lcuCommands = LcuCommands(lcu);
 
-  Future<void> _handleCommand(WebSocket ws, Map<String, dynamic> msg) async {
+  /// Runs a phone command; [send] delivers the result over the link it came from.
+  Future<void> _handleCommand(void Function(Map<String, dynamic>) send, Map<String, dynamic> msg) async {
     final id = msg['id'];
     final action = msg['action'] as String? ?? '';
     void reply(bool ok, {String? error, Object? data}) =>
-        ws.add(jsonEncode({'type': 'result', 'id': id, 'ok': ok, 'error': ?error, 'data': ?data}));
+        send({'type': 'result', 'id': id, 'ok': ok, 'error': ?error, 'data': ?data});
 
     // Command + args go into the champ select recording (minus type/id).
     final args = Map.of(msg)..remove('type')..remove('id');
@@ -337,6 +405,7 @@ class BridgeServer extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     lcu.removeListener(_pushState);
+    relay?.removeListener(notifyListeners);
     _pairingTimer?.cancel();
     _phone?.close();
     _http?.close(force: true);

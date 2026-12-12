@@ -27,6 +27,10 @@ class PairingStore {
   late String connectorId; // stable id, lets the phone recognize this PC after an IP change
   PairedDevice? device;
 
+  /// Identity on the internet relay (issued by the relay on first connect).
+  String? relayId;
+  String? relaySecret;
+
   PairingStore({String? dir}) : _dirOverride = dir;
 
   Future<void> load() async {
@@ -38,6 +42,9 @@ class PairingStore {
       connectorId = j['connectorId'] as String;
       final d = j['device'];
       device = d == null ? null : PairedDevice.fromJson(d as Map<String, dynamic>);
+      final relay = j['relay'] as Map<String, dynamic>?;
+      relayId = relay?['id'] as String?;
+      relaySecret = relay?['secret'] as String?;
     } catch (_) {
       // First start or unreadable file: fresh identity, no phone.
       connectorId = randomToken(12);
@@ -57,8 +64,18 @@ class PairingStore {
     await _save();
   }
 
-  Future<void> _save() =>
-      _file.writeAsString(jsonEncode({'connectorId': connectorId, 'device': device?.toJson()}));
+  /// Null clears them (the relay no longer accepts them: register again).
+  Future<void> setRelayCredentials(String? id, String? secret) async {
+    relayId = id;
+    relaySecret = secret;
+    await _save();
+  }
+
+  Future<void> _save() => _file.writeAsString(jsonEncode({
+        'connectorId': connectorId,
+        'device': device?.toJson(),
+        if (relayId != null && relaySecret != null) 'relay': {'id': relayId, 'secret': relaySecret},
+      }));
 
   /// URL-safe random string from [bytes] random bytes.
   static String randomToken(int bytes) {
