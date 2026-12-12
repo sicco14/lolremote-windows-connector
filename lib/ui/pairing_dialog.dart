@@ -2,14 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../bridge/bridge_server.dart';
+import '../bridge/phone_bridge.dart';
 import '../relay/relay_client.dart';
 
-/// Shows the pairing codes: 6 digits for the web app (internet relay) and
-/// 4 digits for the Android app on the same Wi-Fi.
-/// Closes itself once a phone paired or the codes expired.
+/// Shows the 6-digit pairing code for the web app.
+/// Closes itself once a phone paired or the code expired.
 class PairingDialog extends StatefulWidget {
-  final BridgeServer bridge;
+  final PhoneBridge bridge;
 
   const PairingDialog({super.key, required this.bridge});
 
@@ -19,14 +18,12 @@ class PairingDialog extends StatefulWidget {
 
 class _PairingDialogState extends State<PairingDialog> {
   late final Timer _ticker; // refreshes the countdown
-  List<String> _addresses = [];
 
   @override
   void initState() {
     super.initState();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     widget.bridge.addListener(_onBridgeChanged);
-    widget.bridge.localAddresses().then((a) => mounted ? setState(() => _addresses = a) : null);
   }
 
   @override
@@ -36,9 +33,9 @@ class _PairingDialogState extends State<PairingDialog> {
     super.dispose();
   }
 
-  // Code gone = paired or expired: close (once; we may still get notified during the exit animation).
+  // Pairing over = paired or expired: close (once; we may still get notified during the exit animation).
   void _onBridgeChanged() {
-    if (widget.bridge.pairingCode == null && mounted) _close();
+    if (!widget.bridge.pairing && mounted) _close();
   }
 
   bool _closed = false;
@@ -52,37 +49,21 @@ class _PairingDialogState extends State<PairingDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final relay = widget.bridge.relay;
     final left = widget.bridge.pairingExpires?.difference(DateTime.now()) ?? Duration.zero;
     final secs = left.inSeconds.clamp(0, 999);
-    final small = theme.textTheme.bodySmall;
 
     return AlertDialog(
       title: const Text('Pair phone'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Web app through the relay: works on any network.
           const Text('Open app.lolremote.com on your phone and enter:', textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          _relayCode(theme, relay),
+          _code(theme, widget.bridge.relay),
           const SizedBox(height: 8),
-          Text('Expires in ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}', style: small),
-          const Divider(height: 32),
-          // Android app on the same Wi-Fi (LAN).
-          Text('Android app on the same Wi-Fi:', style: small),
-          const SizedBox(height: 4),
-          SelectableText(
-            widget.bridge.pairingCode ?? '----',
-            style: theme.textTheme.titleLarge?.copyWith(letterSpacing: 6, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          // Fallback if the phone doesn't find the PC automatically
           Text(
-            'PC not found? Enter manually: '
-            '${_addresses.isEmpty ? '…' : _addresses.join(', ')} · port ${BridgeServer.wsPort}',
-            textAlign: TextAlign.center,
-            style: small,
+            'Expires in ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
+            style: theme.textTheme.bodySmall,
           ),
         ],
       ),
@@ -90,8 +71,8 @@ class _PairingDialogState extends State<PairingDialog> {
     );
   }
 
-  Widget _relayCode(ThemeData theme, RelayClient? relay) {
-    final code = relay?.pairCode;
+  Widget _code(ThemeData theme, RelayClient relay) {
+    final code = relay.pairCode;
     if (code != null) {
       return SelectableText(
         // "123 456" is easier to read off the screen
@@ -103,9 +84,9 @@ class _PairingDialogState extends State<PairingDialog> {
         ),
       );
     }
-    final waiting = relay != null && relay.status != RelayStatus.offline;
+    final waiting = relay.status != RelayStatus.offline;
     return Text(
-      waiting ? 'Getting code …' : 'Internet relay offline. Use the Wi-Fi code below.',
+      waiting ? 'Getting code …' : 'No connection to lolremote.com. Check your internet connection.',
       textAlign: TextAlign.center,
       style: theme.textTheme.bodyMedium?.copyWith(color: waiting ? null : theme.colorScheme.error),
     );

@@ -19,12 +19,11 @@ class PairedDevice {
       );
 }
 
-/// Stores connector id + paired phone in %APPDATA%\lolremote\pairing.json.
+/// Stores the paired phone + relay identity in %APPDATA%\lolremote\pairing.json.
 /// One phone at a time: pairing a new one replaces the old.
 class PairingStore {
   final String? _dirOverride; // tests use a temp folder
   late final File _file;
-  late String connectorId; // stable id, lets the phone recognize this PC after an IP change
   PairedDevice? device;
 
   /// Identity on the internet relay (issued by the relay on first connect).
@@ -39,16 +38,16 @@ class PairingStore {
     _file = File('${dir.path}\\pairing.json');
     try {
       final j = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
-      connectorId = j['connectorId'] as String;
       final d = j['device'];
       device = d == null ? null : PairedDevice.fromJson(d as Map<String, dynamic>);
       final relay = j['relay'] as Map<String, dynamic>?;
       relayId = relay?['id'] as String?;
       relaySecret = relay?['secret'] as String?;
     } catch (_) {
-      // First start or unreadable file: fresh identity, no phone.
-      connectorId = randomToken(12);
+      // First start or unreadable file: no phone, the relay issues a new identity.
       device = null;
+      relayId = null;
+      relaySecret = null;
       await _save();
     }
   }
@@ -72,7 +71,6 @@ class PairingStore {
   }
 
   Future<void> _save() => _file.writeAsString(jsonEncode({
-        'connectorId': connectorId,
         'device': device?.toJson(),
         if (relayId != null && relaySecret != null) 'relay': {'id': relayId, 'secret': relaySecret},
       }));

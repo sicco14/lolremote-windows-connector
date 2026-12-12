@@ -132,6 +132,7 @@ class RelayClient extends ChangeNotifier {
     if (!identical(_ws, ws)) return;
     _ws = null;
     final wasOnline = online;
+    if (pairCode != null) _wantPairCode = true; // the relay forgot it: get a new one once back
     _clearPairCode();
     onPhoneGone?.call();
     if (ws.closeCode == 4003) {
@@ -157,6 +158,7 @@ class RelayClient extends ChangeNotifier {
   // ---------- commands for the bridge ----------
 
   /// Asks the relay for a pairing code (or as soon as we're online).
+  /// Overridable in tests (as are the other commands below).
   void requestPairCode() {
     _wantPairCode = true;
     if (online) {

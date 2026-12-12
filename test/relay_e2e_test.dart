@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lolremote_connector/bridge/bridge_server.dart';
 import 'package:lolremote_connector/bridge/pairing_store.dart';
+import 'package:lolremote_connector/bridge/phone_bridge.dart';
 import 'package:lolremote_connector/lcu/lcu_connection.dart';
 import 'package:lolremote_connector/relay/relay_client.dart';
 
@@ -24,10 +24,10 @@ void main() {
     await store.load();
     final lcu = LcuConnection(); // not started: "no League Client"
     final relay = RelayClient(store: store, pcName: 'e2e-test', log: print, url: '${wsBase.resolve('/connector')}');
-    final bridge = BridgeServer(lcu: lcu, store: store, port: 47933, udpPort: 47934, relay: relay);
+    final bridge = PhoneBridge(lcu: lcu, store: store, relay: relay);
     final http = HttpClient();
     try {
-      await bridge.start();
+      bridge.start();
       await _until(() => relay.online, 'relay online');
       expect(store.relayId, isNotNull); // registered and saved
 
@@ -45,7 +45,7 @@ void main() {
       expect(res.statusCode, 200, reason: body);
       final cookie = res.cookies.firstWhere((c) => c.name == 'lr_phone');
       expect(store.device?.name, 'E2E Phone');
-      expect(bridge.pairingCode, isNull); // pairing finished
+      expect(bridge.pairing, isFalse); // pairing finished
 
       // Phone: connect with the cookie.
       final ws = await WebSocket.connect('${wsBase.resolve('/phone')}', headers: {'Cookie': '${cookie.name}=${cookie.value}'});
@@ -59,7 +59,7 @@ void main() {
 
       expect((await next('welcome'))['name'], 'e2e-test');
       await next('state');
-      await _until(() => bridge.phoneConnected && bridge.phoneVia == 'internet', 'phone connected via relay');
+      await _until(() => bridge.phoneConnected, 'phone connected');
 
       // Command round trip (fails without LCU, but the result must come back).
       ws.add(jsonEncode({'type': 'cmd', 'id': 7, 'action': 'acceptMatch'}));
