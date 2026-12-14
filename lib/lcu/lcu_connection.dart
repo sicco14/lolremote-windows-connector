@@ -206,6 +206,17 @@ class LcuConnection extends ChangeNotifier {
     pickableIds = await fetch('/lol-champ-select/v1/pickable-champion-ids') ?? pickableIds;
     bannableIds = await fetch('/lol-champ-select/v1/bannable-champion-ids') ?? bannableIds;
     favorites = await _loadFavorites(c) ?? favorites;
+    // Rune pages were loaded when we connected, often before login (no pages yet), and
+    // events only report changes: reload them for every champ select.
+    for (final uri in const [runePagesUri, currentRunePageUri]) {
+      try {
+        resources[uri] = await c.request('GET', uri);
+        receivedAt[uri] = DateTime.now();
+      } catch (e) {
+        _addLog('$uri failed: $e');
+      }
+    }
+    _addLog('Rune pages: ${(resources[runePagesUri] as List?)?.length ?? '-'}');
     _addLog('Champion lists: ${pickableIds?.length ?? '-'} pickable, ${bannableIds?.length ?? '-'} bannable');
     recorder.note('championLists', {
       'pickable': pickableIds?.length,
