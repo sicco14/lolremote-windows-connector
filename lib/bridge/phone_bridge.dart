@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../lcu/lcu_connection.dart';
 import '../relay/relay_client.dart';
+import 'auto_actions.dart';
 import 'champ_select_view.dart';
 import 'lcu_commands.dart';
 import 'pairing_store.dart';
@@ -32,8 +33,12 @@ class PhoneBridge extends ChangeNotifier {
   DateTime? pairingExpires;
   Timer? _pairingTimer;
 
+  /// Auto accept / pre-hover / pre-ban, switched from the phone.
+  late final automation = AutoActions(lcu);
+
   void start() {
     lcu.addListener(_pushState);
+    lcu.addListener(automation.check);
     relay.onPairRequest = (device) async {
       if (!pairing) return null; // only while the pairing dialog is open
       return (await _completePairing(device)).token;
@@ -126,6 +131,7 @@ class PhoneBridge extends ChangeNotifier {
     return {
       'type': 'state',
       'clientConnected': lcu.status == LcuStatus.connected,
+      'automation': automation.toJson(),
       'phase': lcu.gameflowPhase,
       'summoner': s == null
           ? null
@@ -196,6 +202,13 @@ class PhoneBridge extends ChangeNotifier {
       ..remove('type')
       ..remove('id')
       ..remove('text'); // chat messages never go into recordings
+    if (action == 'setAutomation') {
+      // Connector setting, works without the League Client too.
+      automation.update(msg);
+      reply(true);
+      _pushState(); // phone sees the new settings
+      return;
+    }
     try {
       final data = await _lcuCommands.run(action, msg);
       lcu.addLog('Phone: $action');
@@ -227,6 +240,7 @@ class PhoneBridge extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     lcu.removeListener(_pushState);
+    lcu.removeListener(automation.check);
     relay.removeListener(notifyListeners);
     _pairingTimer?.cancel();
     super.dispose();
