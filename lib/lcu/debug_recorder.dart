@@ -1,12 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 /// Writes debugging data to %APPDATA%\lolremote:
 /// - connector.log: every debug log line (overwritten on each start)
 /// - recordings\champselect-*.jsonl: every champ select update, with names and
 ///   account ids removed, plus champion lists and command results.
 /// Lets us fix behavior against real client data.
+///
+/// Development only: release builds (the Store version) write and keep nothing.
 class DebugRecorder {
+  /// Off in release builds.
+  static const enabled = !kReleaseMode;
+
   static const _keepRecordings = 10; // oldest ones get deleted
 
   // Personal/secret fields stripped before writing.
@@ -25,6 +32,7 @@ class DebugRecorder {
   String get _dir => _dirOverride ?? '${Platform.environment['APPDATA']}\\lolremote';
 
   void start() {
+    if (!enabled) return;
     try {
       Directory('$_dir\\recordings').createSync(recursive: true);
       _log = File('$_dir\\connector.log').openWrite();
@@ -43,6 +51,7 @@ class DebugRecorder {
   String get folder => _dir;
 
   void logLine(String line) {
+    if (!enabled) return;
     _log?.writeln(line);
     _sessionLines.add(line);
     if (_sessionLines.length > _maxSessionLines) _sessionLines.removeAt(0);
@@ -50,6 +59,7 @@ class DebugRecorder {
 
   /// Called for every champ select session event.
   void champSelectEvent(String eventType, Object? data) {
+    if (!enabled) return;
     if (eventType == 'Delete') {
       _write({'event': 'Delete'});
       _closing = _recording?.close();

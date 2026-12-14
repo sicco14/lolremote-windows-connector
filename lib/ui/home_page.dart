@@ -127,8 +127,10 @@ class _HomePageState extends State<HomePage> with WindowListener {
                     _ClientCard(lcu: _lcu),
                     const SizedBox(height: 12),
                     _PhoneCard(bridge: _bridge, onPair: _showPairing),
-                    const SizedBox(height: 12),
-                    _DebugLog(lines: _lcu.log, recorder: _lcu.recorder),
+                    if (DebugRecorder.enabled) ...[
+                      const SizedBox(height: 12),
+                      _DebugLog(lines: _lcu.log, recorder: _lcu.recorder), // development builds only
+                    ],
                   ],
                 ),
               ),
