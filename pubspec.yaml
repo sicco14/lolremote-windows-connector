@@ -47,6 +47,21 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  msix: ^3.18.0
+
+# Microsoft Store package: flutter build windows, then dart run msix:create --store
+# (unsigned; the Store signs it). Identity values from Partner Center → Product identity.
+msix_config:
+  display_name: lolremote
+  publisher_display_name: marcelste
+  identity_name: marcelste.lolremote
+  publisher: CN=78CBB1BF-DF04-4D64-8A5A-D3097E736E4E
+  msix_version: 1.0.0.0 # raise for every Store upload; the last number must stay 0
+  logo_path: msix/logo.png # same logo as the web app
+  capabilities: internetClient # relay; the League Client is on localhost (full trust app)
+  languages: en-us
+  store: true
+  build_windows: false # build first with flutter build windows --release
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
