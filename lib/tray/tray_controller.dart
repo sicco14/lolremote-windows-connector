@@ -38,6 +38,7 @@ class TrayController with TrayListener {
   }
 
   static Future<void> showWindow() async {
+    if (await windowManager.isMinimized()) await windowManager.restore(); // hidden via minimize
     await windowManager.show();
     await windowManager.focus();
   }

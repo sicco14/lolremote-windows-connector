@@ -11,6 +11,7 @@ import '../lcu/gameflow_phase.dart';
 import '../lcu/lcu_connection.dart';
 import '../lcu/summoner_info.dart';
 import '../relay/relay_client.dart';
+import '../system/autostart.dart';
 import '../tray/tray_controller.dart';
 import 'pairing_dialog.dart';
 
@@ -28,6 +29,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
   late final _relay = RelayClient(store: widget.store, pcName: Platform.localHostname, log: _lcu.addLog);
   late final _bridge = PhoneBridge(lcu: _lcu, store: widget.store, relay: _relay)..start();
   late final _tray = TrayController(onPairNewPhone: _showPairing);
+  final _autostart = Autostart()..load();
 
   @override
   void initState() {
@@ -47,6 +49,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _bridge.dispose();
     _relay.dispose();
     _lcu.dispose();
+    _autostart.dispose();
     super.dispose();
   }
 
@@ -62,6 +65,10 @@ class _HomePageState extends State<HomePage> with WindowListener {
   // X button: hide to tray (preventClose is on, so the app keeps running).
   @override
   void onWindowClose() => windowManager.hide();
+
+  // Minimize does the same: off the taskbar, into the tray.
+  @override
+  void onWindowMinimize() => windowManager.hide();
 
   Future<void> _showPairing() async {
     if (_bridge.pairing) return; // dialog already open (e.g. via tray)
@@ -114,7 +121,7 @@ class _HomePageState extends State<HomePage> with WindowListener {
     _scheduleFit(); // status texts can change the height too
     return Scaffold(
       body: ListenableBuilder(
-        listenable: Listenable.merge([_lcu, _bridge]),
+        listenable: Listenable.merge([_lcu, _bridge, _autostart]),
         builder: (context, _) => SingleChildScrollView(
           child: NotificationListener<SizeChangedLayoutNotification>(
             onNotification: _onContentResized,
@@ -127,6 +134,10 @@ class _HomePageState extends State<HomePage> with WindowListener {
                     _ClientCard(lcu: _lcu),
                     const SizedBox(height: 12),
                     _PhoneCard(bridge: _bridge, onPair: _showPairing),
+                    if (_autostart.supported) ...[
+                      const SizedBox(height: 12),
+                      _AutostartCard(autostart: _autostart),
+                    ],
                     if (DebugRecorder.enabled) ...[
                       const SizedBox(height: 12),
                       _DebugLog(lines: _lcu.log, recorder: _lcu.recorder), // development builds only
@@ -331,6 +342,31 @@ class _RelayLine extends StatelessWidget {
         const SizedBox(width: 6),
         Text(text, style: Theme.of(context).textTheme.bodySmall),
       ],
+    );
+  }
+}
+
+/// "Start with Windows" switch (installed app only).
+class _AutostartCard extends StatelessWidget {
+  final Autostart autostart;
+
+  const _AutostartCard({required this.autostart});
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = switch (autostart.state) {
+      'disabledByUser' => 'Turned off in Task Manager. Turn it on there under Startup apps.',
+      'disabledByPolicy' || 'enabledByPolicy' => 'Set by your administrator.',
+      _ => 'Starts in the tray when you log in.',
+    };
+    return Card(
+      margin: EdgeInsets.zero,
+      child: SwitchListTile(
+        title: const Text('Start with Windows'),
+        subtitle: Text(subtitle),
+        value: autostart.enabled,
+        onChanged: autostart.changeable ? autostart.set : null,
+      ),
     );
   }
 }

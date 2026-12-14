@@ -62,6 +62,10 @@ msix_config:
   languages: en-us
   store: true
   build_windows: false # build first with flutter build windows --release
+  startup_task: # "Start with Windows": on by default, switch in the window (lib/system/autostart.dart)
+    task_id: lolremote # same id as windows/runner/startup_task.cpp
+    enabled: true
+    parameters: --minimized # straight to the tray
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
