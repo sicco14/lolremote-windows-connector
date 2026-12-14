@@ -81,9 +81,11 @@ class AutoActions {
     // Pre-ban: my ban turn is running and nothing hovered yet.
     final ban = planning ? null : mine.where((a) => a['type'] == 'ban' && a['isInProgress'] == true).firstOrNull;
     if (preBan > 0 && ban != null && !_bannedActions.contains(ban['id']) && (ban['championId'] as int? ?? 0) == 0) {
+      // Ranked sends a 1-entry bannable list: only trust a real list (same rule as PhoneBridge).
+      final bannable = lcu.bannableIds;
       final ok = !taken.contains(preBan) &&
           !teammateIntents.contains(preBan) && // the client refuses those anyway
-          (lcu.bannableIds?.contains(preBan) ?? true);
+          (bannable == null || bannable.length < 10 || bannable.contains(preBan));
       if (!ok) {
         _bannedActions.add(ban['id']);
         lcu.addLog('Pre-ban skipped: champion not bannable now');

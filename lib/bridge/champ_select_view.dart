@@ -28,6 +28,12 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
           orElse: () => null,
         );
 
+  // Cells whose pick is locked in.
+  final locked = {
+    for (final a in actions)
+      if (a['type'] == 'pick' && a['completed'] == true) a['actorCellId'] as int,
+  };
+
   // Bans: completed ban actions, plus the revealed lists (enemy bans can be hidden until reveal).
   final bans = session['bans'] as Map? ?? const {};
   Set<int> banIds(bool ally, String revealedKey) => {
@@ -76,10 +82,12 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
             'type': myAction['type'],
             'championId': myAction['championId'] ?? 0,
           },
-    // Swap/trade offers as the client lists them: {id, cellId, state}
-    'pickOrderSwaps': _offers(session['pickOrderSwaps']),
-    'positionSwaps': _offers(session['positionSwaps']),
-    'trades': _offers(session['trades']),
+    // Swap/trade offers: {id, cellId, state}. The client keeps pick order and position
+    // swaps AVAILABLE after picks are locked, so those are corrected here:
+    // swapping turns/roles only works while neither player has locked in.
+    'pickOrderSwaps': _offers(session['pickOrderSwaps'], (cell) => !locked.contains(localCell) && !locked.contains(cell)),
+    'positionSwaps': _offers(session['positionSwaps'], (cell) => !locked.contains(localCell) && !locked.contains(cell)),
+    'trades': _offers(session['trades'], (_) => true), // the client only offers trades between locked champions
   };
 }
 
@@ -107,6 +115,8 @@ List<Map<String, dynamic>> buildChatView(List<Map> messages, Map session, Map? m
   bool same(Object? a, Object? b) => a != null && a != 0 && a != '' && a == b;
   return [
     for (final m in messages)
+      // System messages arrive as codes ("joined_room", "left_room"): nothing to show.
+      if (!(m['type'] == 'system' && RegExp(r'^[a-z_]+$').hasMatch('${m['body']}')))
       {
         'id': m['id'],
         'body': m['body'] ?? '',
@@ -122,7 +132,12 @@ List<Map<String, dynamic>> buildChatView(List<Map> messages, Map session, Map? m
   ];
 }
 
-List<Map<String, dynamic>> _offers(Object? list) => [
-      for (final o in (list as List? ?? const []))
-        {'id': (o as Map)['id'], 'cellId': o['cellId'], 'state': o['state']},
+/// [possible]: false turns an AVAILABLE offer into INVALID (no button on the phone).
+List<Map<String, dynamic>> _offers(Object? list, bool Function(Object? cellId) possible) => [
+      for (final o in (list as List? ?? const []).cast<Map>())
+        {
+          'id': o['id'],
+          'cellId': o['cellId'],
+          'state': o['state'] == 'AVAILABLE' && !possible(o['cellId']) ? 'INVALID' : o['state'],
+        },
     ];

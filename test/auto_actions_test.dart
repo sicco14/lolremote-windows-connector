@@ -106,4 +106,13 @@ void main() {
     await settle();
     expect(fake.calls, ['PATCH /lol-champ-select/v1/session/actions/1 {championId: 10}']);
   });
+
+  test('pre-ban ignores the 1-entry bannable list ranked sends', () async {
+    lcu.bannableIds = [99]; // as recorded in ranked
+    auto.update({'preBan': 10});
+    lcu.resources[LcuConnection.champSelectUri] = session(banInProgress: true);
+    auto.check();
+    await settle();
+    expect(fake.calls, ['PATCH /lol-champ-select/v1/session/actions/1 {championId: 10}']);
+  });
 }
