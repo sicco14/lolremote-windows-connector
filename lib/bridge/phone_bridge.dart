@@ -174,6 +174,8 @@ class PhoneBridge extends ChangeNotifier {
                 r[LcuConnection.runePagesUri] as List?,
                 r[LcuConnection.currentRunePageUri] as Map?,
               ),
+              'chatReady': lcu.chatReady,
+              'chat': buildChatView(lcu.chatMessages, cs, lcu.chatMe),
             },
     };
   }
@@ -190,7 +192,10 @@ class PhoneBridge extends ChangeNotifier {
         relay.sendToPhone({'type': 'result', 'id': id, 'ok': ok, 'error': ?error, 'data': ?data});
 
     // Command + args go into the champ select recording (minus type/id).
-    final args = Map.of(msg)..remove('type')..remove('id');
+    final args = Map.of(msg)
+      ..remove('type')
+      ..remove('id')
+      ..remove('text'); // chat messages never go into recordings
     try {
       final data = await _lcuCommands.run(action, msg);
       lcu.addLog('Phone: $action');

@@ -49,6 +49,23 @@ class LcuConnection extends ChangeNotifier {
 
   String get gameflowPhase => resources[phaseUri] as String? ?? '-';
 
+  // ---------- champ select chat ----------
+  // Only the champ select conversation is kept; other chats (friends) are ignored and never logged.
+
+  static const _chatBase = '/lol-chat/v1/conversations';
+  static const _maxChatMessages = 50;
+
+  /// Champ select chat, oldest first: raw LCU messages ({id, body, type, fromSummonerId, ...}).
+  final List<Map> chatMessages = [];
+  String? _chatId; // e.g. "1a2b…@champ-select.eu1.pvp.net"
+  Map? chatMe; // /lol-chat/v1/me: tells which messages are mine
+  DateTime? _lastChatLookup;
+
+  /// Sent once the champ select chat exists (e.g. "accepted via lolremote"); dropped if no champ select follows.
+  String? queuedChatMessage;
+
+  bool get chatReady => _chatId != null;
+
   Timer? _retryTimer;
   bool _connecting = false;
   bool _loadingSummoner = false;
@@ -129,11 +146,13 @@ class LcuConnection extends ChangeNotifier {
     resources.clear();
     pickableIds = null;
     bannableIds = null;
+    _resetChat();
     _addLog('League Client disconnected');
     notifyListeners();
   }
 
   void _onEvent(LcuEvent e) {
+    if (e.uri.startsWith(_chatBase)) return _onChatEvent(e); // never logged: may be private chats
     if (_trackedUris.contains(e.uri)) {
       if (e.eventType == 'Delete') {
         resources.remove(e.uri);
@@ -145,6 +164,8 @@ class LcuConnection extends ChangeNotifier {
     if (e.uri == phaseUri) {
       // Back in lobby/home after a game: level and rank may have changed.
       if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
+      // Someone declined the ready check: the queued chat note was for that match only.
+      if (gameflowPhase != 'ReadyCheck' && gameflowPhase != 'ChampSelect') queuedChatMessage = null;
     }
     if (e.uri == champSelectUri) _onChampSelectChanged(e);
     // Queue timer ticks every second; keep it out of the log.
@@ -163,8 +184,10 @@ class LcuConnection extends ChangeNotifier {
       pickableIds = null;
       bannableIds = null;
       _lastTimerPhase = null;
+      _resetChat();
       return;
     }
+    if (_chatId == null) _findChat(); // the chat can appear a bit after the session
     final phase = (e.data as Map?)?['timer']?['phase'] as String?;
     final listsMissing = (pickableIds?.isEmpty ?? true) || (bannableIds?.isEmpty ?? true);
     final retryDue = _lastListFetch == null || DateTime.now().difference(_lastListFetch!) > _listRetryInterval;
@@ -225,6 +248,71 @@ class LcuConnection extends ChangeNotifier {
       if ((bannableIds?.length ?? 0) < 10) 'bannableIds': bannableIds,
     });
     notifyListeners();
+  }
+
+  // ---------- champ select chat ----------
+
+  String get _chatPath => '$_chatBase/${Uri.encodeComponent(_chatId!)}';
+
+  void _resetChat() {
+    _chatId = null;
+    chatMe = null;
+    chatMessages.clear();
+  }
+
+  /// Looks up the champ select conversation and its messages (throttled: session events are frequent).
+  Future<void> _findChat() async {
+    final c = client;
+    final now = DateTime.now();
+    if (c == null || (_lastChatLookup != null && now.difference(_lastChatLookup!) < _listRetryInterval)) return;
+    _lastChatLookup = now;
+    try {
+      final convs = (await c.request('GET', _chatBase) as List).cast<Map>();
+      final conv = convs.where((m) => m['type'] == 'championSelect').firstOrNull;
+      if (conv != null) await _openChat(c, conv['id'] as String);
+    } catch (_) {
+      // Chat service not ready yet: next session event tries again.
+    }
+  }
+
+  Future<void> _openChat(LcuClient c, String id) async {
+    if (_chatId == id) return;
+    _chatId = id;
+    chatMe = await c.request('GET', '/lol-chat/v1/me') as Map?;
+    final history = (await c.request('GET', '$_chatPath/messages') as List).cast<Map>();
+    if (_chatId != id) return; // champ select ended meanwhile
+    chatMessages
+      ..clear()
+      ..addAll(history.length > _maxChatMessages ? history.sublist(history.length - _maxChatMessages) : history);
+    _addLog('Champ select chat ready (${chatMessages.length} messages)'); // count only, never content
+    final queued = queuedChatMessage;
+    queuedChatMessage = null;
+    if (queued != null) unawaited(sendChat(queued).catchError((_) {}));
+    notifyListeners();
+  }
+
+  void _onChatEvent(LcuEvent e) {
+    final uri = Uri.decodeComponent(e.uri);
+    final data = e.data;
+    // New conversation: champ select chat started (other conversations are ignored).
+    if (_chatId == null && e.eventType == 'Create' && data is Map && data['type'] == 'championSelect') {
+      final c = client;
+      if (c != null) unawaited(_openChat(c, data['id'] as String).catchError((_) {}));
+      return;
+    }
+    final id = _chatId;
+    if (id == null || !uri.startsWith('$_chatBase/$id/messages/') || e.eventType != 'Create' || data is! Map) return;
+    if (chatMessages.any((m) => m['id'] == data['id'])) return;
+    chatMessages.add(data);
+    if (chatMessages.length > _maxChatMessages) chatMessages.removeAt(0);
+    notifyListeners();
+  }
+
+  /// Sends a message to the champ select chat.
+  Future<void> sendChat(String text) async {
+    final c = client;
+    if (c == null || _chatId == null) throw StateError('Chat not available');
+    await c.request('POST', '$_chatPath/messages', {'body': text, 'type': 'groupchat'});
   }
 
   // Short human-readable hint per event, so the log stays readable.

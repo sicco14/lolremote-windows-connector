@@ -100,6 +100,28 @@ Map<String, dynamic> buildRunesView(List? pages, Map? current) => {
       ],
     };
 
+/// Champ select chat for the phone: body + who wrote it. The sender is matched to a
+/// teammate's cell (the phone shows name, champion or role); ids are dropped.
+List<Map<String, dynamic>> buildChatView(List<Map> messages, Map session, Map? me) {
+  final team = (session['myTeam'] as List? ?? const []).cast<Map>();
+  bool same(Object? a, Object? b) => a != null && a != 0 && a != '' && a == b;
+  return [
+    for (final m in messages)
+      {
+        'id': m['id'],
+        'body': m['body'] ?? '',
+        'system': m['type'] == 'system', // "X joined the lobby" etc.
+        'me': me != null && (same(m['fromSummonerId'], me['summonerId']) || same(m['fromPid'], me['pid']) || same(m['fromId'], me['id'])),
+        'cellId': team
+            .where((p) =>
+                same(p['summonerId'], m['fromSummonerId']) ||
+                same(p['obfuscatedSummonerId'], m['fromObfuscatedSummonerId']) ||
+                same(p['puuid'], m['fromPuuid']))
+            .firstOrNull?['cellId'],
+      },
+  ];
+}
+
 List<Map<String, dynamic>> _offers(Object? list) => [
       for (final o in (list as List? ?? const []))
         {'id': (o as Map)['id'], 'cellId': o['cellId'], 'state': o['state']},

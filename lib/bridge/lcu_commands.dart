@@ -20,6 +20,13 @@ class LcuCommands {
 
   static const _champSelect = '/lol-champ-select/v1/session';
 
+  /// After accepting a match from the phone, post [acceptChatNote] in the champ select chat.
+  /// Off for now (user decision 2026-12-14): flip to true to enable it for everyone.
+  static const announceAcceptInChat = false;
+  static const acceptChatNote = 'accepted this match via lolremote.com';
+
+  static const _maxChatLength = 200; // longer messages are cut
+
   // Swap kind (as named in the session) -> URL segment.
   static const _swapPaths = {
     'pickOrderSwaps': 'pick-order-swaps',
@@ -41,7 +48,9 @@ class LcuCommands {
       case 'cancelQueue':
         return c.request('DELETE', '/lol-lobby/v2/lobby/matchmaking/search');
       case 'accept':
-        return c.request('POST', '/lol-matchmaking/v1/ready-check/accept');
+        final r = await c.request('POST', '/lol-matchmaking/v1/ready-check/accept');
+        if (announceAcceptInChat) lcu.queuedChatMessage = acceptChatNote; // posted when champ select starts
+        return r;
       case 'decline':
         return c.request('POST', '/lol-matchmaking/v1/ready-check/decline');
 
@@ -67,6 +76,14 @@ class LcuCommands {
         final verb = action.substring(4).toLowerCase(); // request | accept | decline | cancel
         // Not 'id': that key is the command's own request id.
         return c.request('POST', '$_champSelect/$path/${msg['offerId']}/$verb');
+
+      // chat
+      case 'chatSend':
+        final text = (msg['text'] as String? ?? '').trim();
+        if (text.isEmpty) throw CommandError('Empty message');
+        if (!lcu.chatReady) throw CommandError('Chat not available yet');
+        await lcu.sendChat(text.length > _maxChatLength ? text.substring(0, _maxChatLength) : text);
+        return null;
 
       // runes
       case 'selectRunePage':

@@ -40,6 +40,8 @@ class LcuClient {
     'OnJsonApiEvent_lol-champ-select_v1_session', // full champ select state
     'OnJsonApiEvent_lol-perks_v1_pages', // rune pages
     'OnJsonApiEvent_lol-perks_v1_currentpage', // selected rune page
+    // All chat conversations (friends too!): LcuConnection keeps only the champ select chat.
+    'OnJsonApiEvent_lol-chat_v1_conversations',
   ];
 
   /// Opens the WebSocket; completes when connected. [onDone] fires when it closes.
