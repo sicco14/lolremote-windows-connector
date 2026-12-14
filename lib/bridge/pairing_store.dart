@@ -8,14 +8,23 @@ class PairedDevice {
   final String token; // secret the phone sends on every connect
   final DateTime pairedAt;
 
-  PairedDevice({required this.name, required this.token, required this.pairedAt});
+  /// The phone's Web Push subscription ({endpoint, keys}), null = notifications off.
+  Map<String, dynamic>? push;
 
-  Map<String, dynamic> toJson() => {'name': name, 'token': token, 'pairedAt': pairedAt.toIso8601String()};
+  PairedDevice({required this.name, required this.token, required this.pairedAt, this.push});
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'token': token,
+        'pairedAt': pairedAt.toIso8601String(),
+        if (push != null) 'push': push,
+      };
 
   factory PairedDevice.fromJson(Map<String, dynamic> j) => PairedDevice(
         name: j['name'] as String,
         token: j['token'] as String,
         pairedAt: DateTime.parse(j['pairedAt'] as String),
+        push: j['push'] as Map<String, dynamic>?,
       );
 }
 
@@ -60,6 +69,13 @@ class PairingStore {
 
   Future<void> unpair() async {
     device = null;
+    await _save();
+  }
+
+  /// Push subscription of the paired phone; null switches notifications off.
+  Future<void> setPush(Map<String, dynamic>? subscription) async {
+    if (device == null) return;
+    device!.push = subscription;
     await _save();
   }
 

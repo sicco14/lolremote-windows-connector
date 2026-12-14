@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lolremote_connector/bridge/pairing_store.dart';
@@ -35,7 +35,18 @@ class FakeRelay extends RelayClient {
 
   @override
   void kickPhone() => kicks++;
+
+  final pushes = <Map<String, dynamic>>[];
+
+  @override
+  void sendPush(Map<String, dynamic> subscription, {required String title, required String body, required String tag}) =>
+      pushes.add({'subscription': subscription, 'title': title, 'tag': tag});
 }
+
+const subscription = {
+  'endpoint': 'https://fcm.googleapis.com/fcm/send/abc',
+  'keys': {'p256dh': 'BKey', 'auth': 'auth'},
+};
 
 void main() {
   late Directory tmp;
@@ -116,6 +127,58 @@ void main() {
     expect(relay.kicks, 1);
     expect(store.device, isNull);
     expect(relay.onPhoneHello!(token), isFalse);
+  });
+
+  Future<void> connectPhone() async {
+    bridge.startPairing();
+    relay.onPhoneHello!((await relay.onPairRequest!('Phone'))!);
+    relay.onPhoneAccepted!();
+  }
+
+  Map<String, dynamic> lastState() => relay.sent.lastWhere((m) => m['type'] == 'state');
+
+  Future<void> command(Map<String, dynamic> msg) async {
+    relay.onFromPhone!({'type': 'cmd', 'id': 9, ...msg});
+    await Future<void>.delayed(const Duration(milliseconds: 50)); // file write
+  }
+
+  test('push subscription is stored and pushed once per ready check', () async {
+    await connectPhone();
+    await command({'action': 'pushSubscribe', 'subscription': subscription});
+    expect(relay.sent.where((m) => m['type'] == 'result').last['ok'], isTrue);
+    expect(lastState()['pushEndpoint'], subscription['endpoint']);
+
+    final again = PairingStore(dir: tmp.path);
+    await again.load();
+    expect(again.device?.push, subscription); // survives restarts
+
+    final lcu = bridge.lcu;
+    lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'None'};
+    lcu.addLog('tick');
+    lcu.addLog('tick'); // same ready check: no second push
+    expect(relay.pushes, hasLength(1));
+    expect(relay.pushes.single['title'], 'Match found!');
+
+    lcu.resources.remove(LcuConnection.readyCheckUri); // declined by someone, queue again
+    lcu.addLog('tick');
+    lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'None'};
+    lcu.addLog('tick');
+    expect(relay.pushes, hasLength(2));
+  });
+
+  test('expired subscription is forgotten, bad ones refused', () async {
+    await connectPhone();
+    await command({'action': 'pushSubscribe', 'subscription': {'endpoint': 5}});
+    expect(relay.sent.last['ok'], isFalse);
+    expect(store.device?.push, isNull);
+
+    await command({'action': 'pushSubscribe', 'subscription': subscription});
+    relay.onPushResult!('https://other', 'gone');
+    expect(store.device?.push, isNotNull); // not ours
+    relay.onPushResult!(subscription['endpoint'] as String, 'gone');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(store.device?.push, isNull);
+    expect(lastState()['pushEndpoint'], isNull);
   });
 
   test('pairing store keeps device and relay identity', () async {

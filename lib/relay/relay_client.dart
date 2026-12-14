@@ -40,6 +40,9 @@ class RelayClient extends ChangeNotifier {
   void Function(Map<String, dynamic> msg)? onFromPhone;
   void Function()? onPhoneGone;
 
+  /// Answer to [sendPush]: ok, gone (subscription expired), failed, invalid, limited, disabled.
+  void Function(String? endpoint, String result)? onPushResult;
+
   RelayStatus status = RelayStatus.offline;
 
   /// Active 6-digit relay pairing code, null when not pairing.
@@ -129,6 +132,8 @@ class RelayClient extends ChangeNotifier {
         if (inner is Map<String, dynamic>) onFromPhone?.call(inner);
       case 'phoneGone':
         onPhoneGone?.call();
+      case 'pushResult':
+        onPushResult?.call(msg['endpoint'] as String?, '${msg['result']}');
     }
   }
 
@@ -181,6 +186,11 @@ class RelayClient extends ChangeNotifier {
 
   /// Unpaired: the relay disconnects the phone (it then shows "not paired").
   void kickPhone() => _send({'type': 'kickPhone'});
+
+  /// Web Push notification to the phone, also when the web app is closed.
+  /// [tag]: a newer notification with the same tag replaces the older one.
+  void sendPush(Map<String, dynamic> subscription, {required String title, required String body, required String tag}) =>
+      _send({'type': 'push', 'subscription': subscription, 'title': title, 'body': body, 'tag': tag});
 
   void _clearPairCode() {
     if (pairCode == null && pairCodeExpires == null) return;

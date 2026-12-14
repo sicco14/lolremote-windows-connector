@@ -39,6 +39,8 @@ class PhoneBridge extends ChangeNotifier {
   void start() {
     lcu.addListener(_pushState);
     lcu.addListener(automation.check);
+    lcu.addListener(_checkMatchFound);
+    relay.onPushResult = _onPushResult;
     relay.onPairRequest = (device) async {
       if (!pairing) return null; // only while the pairing dialog is open
       return (await _completePairing(device)).token;
@@ -106,6 +108,53 @@ class PhoneBridge extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- push ----------
+
+  bool _matchNotified = false; // one notification per ready check
+
+  /// Ready check appeared: notify the phone (also when the web app is closed).
+  void _checkMatchFound() {
+    final ready = lcu.resources[LcuConnection.readyCheckUri] as Map?;
+    if (ready?['state'] != 'InProgress') {
+      _matchNotified = false;
+      return;
+    }
+    final sub = store.device?.push;
+    if (_matchNotified || sub == null) return;
+    _matchNotified = true;
+    relay.sendPush(
+      sub,
+      title: 'Match found!',
+      body: automation.autoAccept ? 'Auto accepted. Champ select starts soon.' : 'Tap to open lolremote and accept.',
+      tag: 'readyCheck', // replaces the notification of an earlier ready check
+    );
+  }
+
+  void _onPushResult(String? endpoint, String result) {
+    if (result == 'ok') return;
+    lcu.addLog('Notification: $result'); // never the endpoint, it's the phone's address
+    // Expired or uninstalled: forget it, the phone can subscribe again.
+    if (result == 'gone' && endpoint != null && endpoint == store.device?.push?['endpoint']) {
+      store.setPush(null).then((_) => _pushState());
+    }
+  }
+
+  /// {"action":"pushSubscribe","subscription":{endpoint,keys}} / {"action":"pushUnsubscribe"}
+  Future<bool> _setPush(Map<String, dynamic> msg) async {
+    Map<String, dynamic>? sub;
+    if (msg['action'] == 'pushSubscribe') {
+      final s = msg['subscription'];
+      // Rough check only, the relay checks the push service. Kept small: it's stored in pairing.json.
+      if (s is! Map<String, dynamic> || s['endpoint'] is! String || s['keys'] is! Map || jsonEncode(s).length > 2000) {
+        return false;
+      }
+      sub = {'endpoint': s['endpoint'], 'keys': s['keys']};
+    }
+    await store.setPush(sub);
+    lcu.addLog(sub == null ? 'Notifications off' : 'Notifications on');
+    return true;
+  }
+
   // ---------- state ----------
 
   // LcuConnection also notifies for log lines; only send when the state actually changed.
@@ -132,6 +181,7 @@ class PhoneBridge extends ChangeNotifier {
       'type': 'state',
       'clientConnected': lcu.status == LcuStatus.connected,
       'automation': automation.toJson(),
+      'pushEndpoint': store.device?.push?['endpoint'], // phone compares it with its own subscription
       'phase': lcu.gameflowPhase,
       'summoner': s == null
           ? null
@@ -201,7 +251,14 @@ class PhoneBridge extends ChangeNotifier {
     final args = Map.of(msg)
       ..remove('type')
       ..remove('id')
-      ..remove('text'); // chat messages never go into recordings
+      ..remove('text') // chat messages never go into recordings
+      ..remove('subscription'); // nor push addresses
+    if (action == 'pushSubscribe' || action == 'pushUnsubscribe') {
+      final ok = await _setPush(msg);
+      reply(ok, error: ok ? null : 'Invalid subscription');
+      _pushState();
+      return;
+    }
     if (action == 'setAutomation') {
       // Connector setting, works without the League Client too.
       automation.update(msg);
@@ -241,6 +298,7 @@ class PhoneBridge extends ChangeNotifier {
     _disposed = true;
     lcu.removeListener(_pushState);
     lcu.removeListener(automation.check);
+    lcu.removeListener(_checkMatchFound);
     relay.removeListener(notifyListeners);
     _pairingTimer?.cancel();
     super.dispose();
