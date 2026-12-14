@@ -40,7 +40,7 @@ void main() {
     expect(view.map((m) => m['id']), ['c']);
   });
 
-  test('pick order / position swaps only while neither player is locked in', () {
+  test('pick order swaps only while neither player is locked in', () {
     Map<String, dynamic> view({required bool meLocked, required bool otherLocked}) => buildChampSelectView({
           'localPlayerCellId': 0,
           'actions': [
@@ -61,7 +61,7 @@ void main() {
 
     for (final v in [view(meLocked: true, otherLocked: false), view(meLocked: false, otherLocked: true)]) {
       expect(state(v, 'pickOrderSwaps'), 'INVALID');
-      expect(state(v, 'positionSwaps'), 'INVALID');
+      expect(state(v, 'positionSwaps'), 'AVAILABLE'); // left to the client
     }
     expect(state(view(meLocked: true, otherLocked: true), 'trades'), 'AVAILABLE'); // the client decides trades
   });

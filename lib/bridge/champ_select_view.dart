@@ -82,11 +82,10 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
             'type': myAction['type'],
             'championId': myAction['championId'] ?? 0,
           },
-    // Swap/trade offers: {id, cellId, state}. The client keeps pick order and position
-    // swaps AVAILABLE after picks are locked, so those are corrected here:
-    // swapping turns/roles only works while neither player has locked in.
+    // Swap/trade offers: {id, cellId, state}. The client keeps pick order swaps AVAILABLE
+    // after picks are locked, but swapping turns only works while neither player has locked in.
     'pickOrderSwaps': _offers(session['pickOrderSwaps'], (cell) => !locked.contains(localCell) && !locked.contains(cell)),
-    'positionSwaps': _offers(session['positionSwaps'], (cell) => !locked.contains(localCell) && !locked.contains(cell)),
+    'positionSwaps': _offers(session['positionSwaps'], (_) => true), // as the client says
     'trades': _offers(session['trades'], (_) => true), // the client only offers trades between locked champions
   };
 }
