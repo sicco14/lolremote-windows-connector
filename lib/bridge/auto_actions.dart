@@ -1,5 +1,4 @@
 import '../lcu/lcu_connection.dart';
-import 'lcu_commands.dart';
 
 /// Things the connector does by itself, switched on from the phone. They run here,
 /// not on the phone, so they also work while the phone is locked or the web app sleeps.
@@ -48,10 +47,8 @@ class AutoActions {
     }
     if (_busy) return;
     if (autoAccept && !_accepted && ready?['state'] == 'InProgress' && ready?['playerResponse'] == 'None') {
-      _run('Auto accept', () async {
-        await lcu.client!.request('POST', '/lol-matchmaking/v1/ready-check/accept');
-        if (LcuCommands.announceAcceptInChat) lcu.queuedChatMessage = LcuCommands.acceptChatNote;
-      }, () => _accepted = true);
+      _run('Auto accept', () => lcu.client!.request('POST', '/lol-matchmaking/v1/ready-check/accept'),
+          () => _accepted = true);
       return;
     }
     if (session != null) _checkChampSelect(session);

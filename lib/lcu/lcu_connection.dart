@@ -61,9 +61,6 @@ class LcuConnection extends ChangeNotifier {
   Map? chatMe; // /lol-chat/v1/me: tells which messages are mine
   DateTime? _lastChatLookup;
 
-  /// Sent once the champ select chat exists (e.g. "accepted via lolremote"); dropped if no champ select follows.
-  String? queuedChatMessage;
-
   bool get chatReady => _chatId != null;
 
   Timer? _retryTimer;
@@ -164,8 +161,6 @@ class LcuConnection extends ChangeNotifier {
     if (e.uri == phaseUri) {
       // Back in lobby/home after a game: level and rank may have changed.
       if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
-      // Someone declined the ready check: the queued chat note was for that match only.
-      if (gameflowPhase != 'ReadyCheck' && gameflowPhase != 'ChampSelect') queuedChatMessage = null;
     }
     if (e.uri == champSelectUri) _onChampSelectChanged(e);
     // Queue timer ticks every second; keep it out of the log.
@@ -285,9 +280,6 @@ class LcuConnection extends ChangeNotifier {
       ..clear()
       ..addAll(history.length > _maxChatMessages ? history.sublist(history.length - _maxChatMessages) : history);
     _addLog('Champ select chat ready (${chatMessages.length} messages)'); // count only, never content
-    final queued = queuedChatMessage;
-    queuedChatMessage = null;
-    if (queued != null) unawaited(sendChat(queued).catchError((_) {}));
     notifyListeners();
   }
 

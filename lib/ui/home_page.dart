@@ -142,6 +142,15 @@ class _HomePageState extends State<HomePage> with WindowListener {
                       const SizedBox(height: 12),
                       _DebugLog(lines: _lcu.log, recorder: _lcu.recorder), // development builds only
                     ],
+                    const SizedBox(height: 12),
+                    // Riot developer policy: "not endorsed" notice readily visible to players.
+                    Text(
+                      "lolremote isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games "
+                      'or anyone officially involved in producing or managing Riot Games properties. Riot Games, '
+                      'and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 9, color: Colors.white38),
+                    ),
                   ],
                 ),
               ),
