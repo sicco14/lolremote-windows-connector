@@ -54,9 +54,7 @@ class LcuClient {
       headers: {'Authorization': creds.authHeader},
       customClient: wsHttp,
     );
-    for (final t in _topics) {
-      _ws!.add(jsonEncode([5, t])); // 5 = subscribe
-    }
+    _subscribe();
     _ws!.listen(
       (msg) {
         if (msg is! String || msg.isEmpty) return;
@@ -75,6 +73,21 @@ class LcuClient {
       onError: (_) => onDone?.call(),
       cancelOnError: true,
     );
+  }
+
+  void _subscribe() {
+    for (final t in _topics) {
+      _ws?.add(jsonEncode([5, t])); // 5 = subscribe
+    }
+  }
+
+  /// Subscribes again. Topics subscribed while the client was still starting can stay
+  /// silent (seen with lol-matchmaking: no ready check events), so call this once logged in.
+  void resubscribe() {
+    for (final t in _topics) {
+      _ws?.add(jsonEncode([6, t])); // 6 = unsubscribe, so events don't arrive twice
+    }
+    _subscribe();
   }
 
   /// Generic REST call; returns decoded JSON (or null for empty bodies).

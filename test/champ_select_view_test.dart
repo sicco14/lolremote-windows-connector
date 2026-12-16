@@ -64,6 +64,60 @@ void main() {
     expect((v['myTeam'] as List).every((p) => (p as Map)['acting'] == null), isTrue);
   });
 
+  test('hover ahead while waiting for my pick, not while acting or after locking', () {
+    // my pick (cell 1) is in progress in session(): that's my action, nothing to hover ahead
+    expect(buildChampSelectView(session())['canHover'], isFalse);
+
+    Map<String, dynamic> waiting({bool completed = false}) {
+      final s = session();
+      final pick = ((s['actions'] as List)[1] as List)[0] as Map;
+      pick['isInProgress'] = false;
+      pick['completed'] = completed;
+      return s;
+    }
+
+    expect(buildChampSelectView(waiting())['canHover'], isTrue);
+    expect(buildChampSelectView(waiting(completed: true))['canHover'], isFalse);
+  });
+
+  // Draft order as recorded in real sessions: 1-2-2-2-2-1, one group per turn.
+  List<List<Map<String, dynamic>>> draft() {
+    Map<String, dynamic> pick(int cell) => {'type': 'pick', 'actorCellId': cell, 'isAllyAction': cell < 5};
+    return [
+      [for (var c = 0; c < 10; c++) {'type': 'ban', 'actorCellId': c, 'isAllyAction': c < 5}],
+      [pick(0)],
+      [pick(5), pick(6)],
+      [pick(1), pick(2)],
+      [pick(7), pick(8)],
+      [pick(3), pick(4)],
+      [pick(9)],
+    ];
+  }
+
+  test('first and last pick of the whole match in draft', () {
+    final s = session()
+      ..['actions'] = draft()
+      ..['myTeam'] = [for (var c = 0; c < 5; c++) {'cellId': c}]
+      ..['theirTeam'] = [for (var c = 5; c < 10; c++) {'cellId': c}];
+    final v = buildChampSelectView(s);
+    final mine = (v['myTeam'] as List).cast<Map>();
+    final theirs = (v['theirTeam'] as List).cast<Map>();
+    // order 0 | 5 6 | 1 2 | 7 8 | 3 4 | 9
+    expect([for (final p in mine) p['pickOrder']], [1, 4, 5, 8, 9]);
+    expect([for (final p in theirs) p['pickOrder']], [2, 3, 6, 7, 10]);
+    expect([for (final p in [...mine, ...theirs]) if (p['lastPick'] == true) p['cellId']], [9]); // enemy team
+  });
+
+  test('no pick order when a team picks all at once (blind pick)', () {
+    final s = session()
+      ..['actions'] = [
+        [for (var c = 0; c < 5; c++) {'type': 'pick', 'actorCellId': c, 'isAllyAction': true}],
+      ]
+      ..['myTeam'] = [for (var c = 0; c < 5; c++) {'cellId': c}];
+    final v = buildChampSelectView(s);
+    expect((v['myTeam'] as List).every((p) => (p as Map)['pickOrder'] == null && p['lastPick'] == false), isTrue);
+  });
+
   test('time left never negative', () {
     expect(buildChampSelectView(session(), ageMs: 99999)['timeLeftMs'], 0);
   });

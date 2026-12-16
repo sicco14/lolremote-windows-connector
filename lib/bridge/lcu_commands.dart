@@ -106,6 +106,9 @@ class LcuCommands {
     }
     final inProgress = mine.where((a) => a['isInProgress'] == true).firstOrNull;
     if (inProgress != null) return inProgress;
+    // Waiting for my turn: hovering goes to my coming pick (the client allows that too).
+    final pick = allowPlanning ? mine.where((a) => a['type'] == 'pick').firstOrNull : null;
+    if (pick != null) return pick;
     throw CommandError('Not your turn');
   }
 

@@ -126,7 +126,14 @@ class LcuConnection extends ChangeNotifier {
     if (c == null || _loadingSummoner) return;
     _loadingSummoner = true;
     try {
+      final first = summoner == null;
       summoner = await SummonerInfo.load(c);
+      if (first) {
+        // Logged in = the client is fully up: renew the event subscriptions (see resubscribe)
+        // and reload what may have been missed meanwhile.
+        c.resubscribe();
+        await _loadResources(c);
+      }
       notifyListeners();
     } catch (_) {
       // Not logged in yet; the retry timer tries again.
@@ -161,11 +168,48 @@ class LcuConnection extends ChangeNotifier {
     if (e.uri == phaseUri) {
       // Back in lobby/home after a game: level and rank may have changed.
       if (gameflowPhase == 'Lobby' || gameflowPhase == 'None') _loadSummoner();
+      // The client stopped sending ready check events (Dec 2026, even after resubscribing):
+      // poll it instead, the phone's accept panel, auto accept and the push depend on it.
+      if (gameflowPhase == 'ReadyCheck') {
+        _ensureReadyCheck();
+      } else {
+        // Ready check over (declined, dodged, champ select). Its Delete event can be missing
+        // too: a stale "InProgress, Accepted" would block auto accept and the push next time.
+        resources.remove(readyCheckUri);
+      }
     }
     if (e.uri == champSelectUri) _onChampSelectChanged(e);
     // Queue timer ticks every second; keep it out of the log.
     if (e.uri != searchUri) _addLog('${e.eventType} ${e.uri}${_summary(e)}');
     notifyListeners();
+  }
+
+  bool _pollingReadyCheck = false;
+
+  /// Polls the ready check every second while the phase is ReadyCheck (about 10 s), so the
+  /// accept panel, auto accept and the push never depend on its events alone (they can be
+  /// missing, see LcuClient.resubscribe). Also replaces a stale one whose Delete was missed.
+  Future<void> _ensureReadyCheck() async {
+    if (_pollingReadyCheck) return;
+    _pollingReadyCheck = true;
+    try {
+      while (gameflowPhase == 'ReadyCheck') {
+        final c = client;
+        if (c == null) return;
+        try {
+          final data = await c.request('GET', readyCheckUri);
+          if (gameflowPhase != 'ReadyCheck') return;
+          resources[readyCheckUri] = data;
+          receivedAt[readyCheckUri] = DateTime.now();
+          notifyListeners(); // PhoneBridge only sends when the state actually changed
+        } catch (_) {
+          // not there yet: try again
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    } finally {
+      _pollingReadyCheck = false;
+    }
   }
 
   // Pickable/bannable lists aren't pushed as events: fetch on each phase change, and keep

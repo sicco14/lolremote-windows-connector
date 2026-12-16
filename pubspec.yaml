@@ -56,7 +56,7 @@ msix_config:
   publisher_display_name: marcelste
   identity_name: marcelste.lolremote
   publisher: CN=78CBB1BF-DF04-4D64-8A5A-D3097E736E4E
-  msix_version: 1.0.0.0 # raise for every Store upload; the last number must stay 0
+  msix_version: 1.0.1.0 # raise for every Store upload; the last number must stay 0
   logo_path: msix/logo.png # same logo as the web app
   capabilities: internetClient # relay; the League Client is on localhost (full trust app)
   languages: en-us

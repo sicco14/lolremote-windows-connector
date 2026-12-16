@@ -39,7 +39,8 @@ class AutoActions {
   void check() {
     final r = lcu.resources;
     final ready = r[LcuConnection.readyCheckUri] as Map?;
-    if (ready == null || ready['state'] != 'InProgress') _accepted = false;
+    // New ready check = accept again (also when the old one was never deleted, see LcuConnection).
+    if (ready == null || ready['state'] != 'InProgress' || lcu.gameflowPhase != 'ReadyCheck') _accepted = false;
     final session = r[LcuConnection.champSelectUri] as Map?;
     if (session == null) {
       _hovered = false;

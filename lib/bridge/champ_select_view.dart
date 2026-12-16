@@ -34,6 +34,14 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
       if (a['type'] == 'pick' && a['completed'] == true) a['actorCellId'] as int,
   };
 
+  // My pick is still to come but it's not my turn: I may hover ahead (shows teammates my
+  // intent, like the client). During PLANNING hovering is always possible.
+  final canHover = !planning &&
+      myAction == null &&
+      actions.any((a) => a['actorCellId'] == localCell && a['type'] == 'pick' && a['completed'] != true);
+
+  final pickOrder = _pickOrder(session['actions'] as List? ?? const []);
+
   // Bans: completed ban actions, plus the revealed lists (enemy bans can be hidden until reveal).
   final bans = session['bans'] as Map? ?? const {};
   Set<int> banIds(bool ally, String revealedKey) => {
@@ -57,6 +65,8 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
       'name': hidden ? null : '${p['gameName']}${(p['tagLine'] as String? ?? '').isEmpty ? '' : '#${p['tagLine']}'}',
       'isMe': ally && cell == localCell,
       'acting': acting[cell], // "ban" | "pick" | null
+      'pickOrder': pickOrder[cell]?.$1, // 1 = first pick of the match (draft only)
+      'lastPick': pickOrder[cell]?.$2 ?? false, // last pick of the match
     };
   }
 
@@ -82,12 +92,33 @@ Map<String, dynamic> buildChampSelectView(Map session, {int ageMs = 0}) {
             'type': myAction['type'],
             'championId': myAction['championId'] ?? 0,
           },
+    'canHover': canHover,
     // Swap/trade offers: {id, cellId, state}. The client keeps pick order swaps AVAILABLE
     // after picks are locked, but swapping turns only works while neither player has locked in.
     'pickOrderSwaps': _offers(session['pickOrderSwaps'], (cell) => !locked.contains(localCell) && !locked.contains(cell)),
     'positionSwaps': _offers(session['positionSwaps'], (_) => true), // as the client says
     'trades': _offers(session['trades'], (_) => true), // the client only offers trades between locked champions
   };
+}
+
+/// Pick order of the whole match: cellId -> (position among all picks, is the last pick).
+/// The session's action groups are the turns in order (draft: 1-2-2-2-2-1, alternating
+/// teams), so the first and the last pick are in different teams, and pick order swaps move
+/// the marks along. Empty when everybody picks at once (blind pick, ARAM): no order there.
+Map<int, (int, bool)> _pickOrder(List turns) {
+  final cells = <int>[];
+  final groups = <int>{};
+  for (var g = 0; g < turns.length; g++) {
+    for (final a in (turns[g] as List).cast<Map>()) {
+      final cell = a['actorCellId'] as int? ?? -1;
+      if (a['type'] == 'pick' && cell >= 0 && !cells.contains(cell)) {
+        cells.add(cell);
+        groups.add(g);
+      }
+    }
+  }
+  if (groups.length < 2) return const {};
+  return {for (var i = 0; i < cells.length; i++) cells[i]: (i + 1, i == cells.length - 1)};
 }
 
 /// Rune pages as the phone needs them (LCU pages carry long tooltips etc. we drop).

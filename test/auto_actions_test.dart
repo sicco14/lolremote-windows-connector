@@ -58,6 +58,7 @@ void main() {
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
   test('auto accept: accepts once per ready check, only when switched on', () async {
+    lcu.resources[LcuConnection.phaseUri] = 'ReadyCheck';
     lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'None'};
     auto.check();
     await settle();
@@ -68,6 +69,29 @@ void main() {
     auto.check();
     await settle();
     expect(fake.calls, ['POST /lol-matchmaking/v1/ready-check/accept']);
+  });
+
+  // Someone declined: back to the queue without any ready check event, then a new match.
+  test('auto accept: accepts again after a declined match', () async {
+    auto.update({'autoAccept': true});
+    lcu.resources[LcuConnection.phaseUri] = 'ReadyCheck';
+    lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'None'};
+    auto.check();
+    await settle();
+    // our accept went through; the stale entry stays (no Delete event)
+    lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'Accepted'};
+    lcu.resources[LcuConnection.phaseUri] = 'Matchmaking';
+    auto.check();
+    await settle();
+
+    lcu.resources[LcuConnection.phaseUri] = 'ReadyCheck'; // next match
+    lcu.resources[LcuConnection.readyCheckUri] = {'state': 'InProgress', 'playerResponse': 'None'};
+    auto.check();
+    await settle();
+    expect(fake.calls, [
+      'POST /lol-matchmaking/v1/ready-check/accept',
+      'POST /lol-matchmaking/v1/ready-check/accept',
+    ]);
   });
 
   test('pre-hover in planning, never locks', () async {
